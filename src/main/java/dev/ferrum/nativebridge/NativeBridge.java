@@ -49,6 +49,33 @@ public final class NativeBridge implements AutoCloseable {
     private MethodHandle mhPerlinAddVolume;
     private MethodHandle mhPerlinStackAddVolume;
 
+    /**
+     * Bounded per-thread reusable off-heap scratch buffers (Arena.ofAuto -> GC reclaimed when thread exits).
+     * Eliminates G1GC region pinning (JEP 423) and safepoint delays caused by Linker.Option.critical(true)
+     * when 10+ parallel chunk worker threads run native AVX2 noise concurrently.
+     */
+    private static final class OffHeapScratch {
+        private static final int MAX_RETAINED_FLOATS = 32_768; // 128 KiB cap per worker thread
+        MemorySegment floatBuf = Arena.ofAuto().allocate(4096L * 4L, 64L);
+        int floatCap = 4096;
+        final MemorySegment permBuf = Arena.ofAuto().allocate(256L, 64L);
+
+        MemorySegment ensureFloats(int required) {
+            if (required <= floatCap) {
+                return floatBuf;
+            }
+            if (required > MAX_RETAINED_FLOATS) {
+                return Arena.ofAuto().allocate((long) required * 4L, 64L);
+            }
+            int newCap = Math.min(MAX_RETAINED_FLOATS, Math.max(required, floatCap << 1));
+            floatBuf = Arena.ofAuto().allocate((long) newCap * 4L, 64L);
+            floatCap = newCap;
+            return floatBuf;
+        }
+    }
+
+    private static final ThreadLocal<OffHeapScratch> SCRATCH = ThreadLocal.withInitial(OffHeapScratch::new);
+
     public NativeBridge(HardwareCapabilities hardware) {
         this.hardware = hardware;
     }
@@ -123,16 +150,15 @@ public final class NativeBridge implements AutoCloseable {
             );
             int feats = (int) mhFeatures.invokeExact();
 
-            // Critical downcalls allow direct zero-copy heap MemorySegment.ofArray(float[]) pinning in Java 25!
-            Linker.Option criticalHeap = Linker.Option.critical(true);
-
+            // Standard safepoint-safe downcalls backed by thread-local off-heap scratch segments:
+            // zero G1GC region pinning and zero render-thread safepoint stall under parallel worldgen.
             this.mhPerlinAddVolume = linker.downcallHandle(
                     lookup.find("ferrum_perlin_add_volume").orElseThrow(),
                     FunctionDescriptor.of(
                             ValueLayout.JAVA_INT,
-                            ValueLayout.ADDRESS,    // out_ptr (float[])
+                            ValueLayout.ADDRESS,    // out_ptr (off-heap float scratch)
                             ValueLayout.JAVA_INT,   // out_len
-                            ValueLayout.ADDRESS,    // perms_ptr (byte[256])
+                            ValueLayout.ADDRESS,    // perms_ptr (off-heap byte[256])
                             ValueLayout.JAVA_DOUBLE, // offset_x
                             ValueLayout.JAVA_DOUBLE, // offset_y
                             ValueLayout.JAVA_DOUBLE, // offset_z
@@ -148,15 +174,14 @@ public final class NativeBridge implements AutoCloseable {
                             ValueLayout.JAVA_DOUBLE, // xz_scale
                             ValueLayout.JAVA_DOUBLE, // y_scale
                             ValueLayout.JAVA_FLOAT  // amplitude
-                    ),
-                    criticalHeap
+                    )
             );
 
             this.mhPerlinStackAddVolume = linker.downcallHandle(
                     lookup.find("ferrum_perlin_stack_add_volume").orElseThrow(),
                     FunctionDescriptor.of(
                             ValueLayout.JAVA_INT,
-                            ValueLayout.ADDRESS,    // out_ptr (float[])
+                            ValueLayout.ADDRESS,    // out_ptr (off-heap float scratch)
                             ValueLayout.JAVA_INT,   // out_len
                             ValueLayout.JAVA_INT,   // layer_count
                             ValueLayout.ADDRESS,    // perms_ptr (off-heap)
@@ -175,8 +200,7 @@ public final class NativeBridge implements AutoCloseable {
                             ValueLayout.JAVA_DOUBLE, // xz_scale
                             ValueLayout.JAVA_DOUBLE, // y_scale
                             ValueLayout.JAVA_FLOAT  // base_amplitude
-                    ),
-                    criticalHeap
+                    )
             );
 
             this.abiVersion = abi;
@@ -207,17 +231,33 @@ public final class NativeBridge implements AutoCloseable {
         if (!loaded || mh == null || perms.length < 256) {
             return false;
         }
+        if (sizeX <= 0 || sizeY <= 0 || sizeZ <= 0) {
+            return sizeX == 0 || sizeY == 0 || sizeZ == 0;
+        }
+        long totalL = (long) sizeX * (long) sizeY * (long) sizeZ;
+        if (totalL > out.length) {
+            return false;
+        }
+        int total = (int) totalL;
         try {
+            OffHeapScratch scratch = SCRATCH.get();
+            MemorySegment fSeg = scratch.ensureFloats(total);
+            MemorySegment.copy(out, 0, fSeg, ValueLayout.JAVA_FLOAT, 0L, total);
+            MemorySegment.copy(perms, 0, scratch.permBuf, ValueLayout.JAVA_BYTE, 0L, 256);
             int rc = (int) mh.invokeExact(
-                    MemorySegment.ofArray(out), out.length,
-                    MemorySegment.ofArray(perms),
+                    fSeg, total,
+                    scratch.permBuf,
                     offsetX, offsetY, offsetZ,
                     minX, minY, minZ,
                     stepX, stepY, stepZ,
                     sizeX, sizeY, sizeZ,
                     xzScale, yScale, amplitude
             );
-            return rc == 0;
+            if (rc == 0) {
+                MemorySegment.copy(fSeg, ValueLayout.JAVA_FLOAT, 0L, out, 0, total);
+                return true;
+            }
+            return false;
         } catch (Throwable t) {
             LOGGER.warn("[Ferrum/Native] addPerlinVolume failed — disabling native path: {}", t.getMessage());
             loaded = false;
@@ -241,9 +281,20 @@ public final class NativeBridge implements AutoCloseable {
         if (!loaded || mh == null) {
             return false;
         }
+        if (layerCount <= 0 || sizeX <= 0 || sizeY <= 0 || sizeZ <= 0) {
+            return layerCount >= 0 && sizeX >= 0 && sizeY >= 0 && sizeZ >= 0;
+        }
+        long totalL = (long) sizeX * (long) sizeY * (long) sizeZ;
+        if (totalL > out.length) {
+            return false;
+        }
+        int total = (int) totalL;
         try {
+            OffHeapScratch scratch = SCRATCH.get();
+            MemorySegment fSeg = scratch.ensureFloats(total);
+            MemorySegment.copy(out, 0, fSeg, ValueLayout.JAVA_FLOAT, 0L, total);
             int rc = (int) mh.invokeExact(
-                    MemorySegment.ofArray(out), out.length,
+                    fSeg, total,
                     layerCount,
                     permsSeg, offsetsSeg, freqsSeg, ampsSeg,
                     minX, minY, minZ,
@@ -251,7 +302,11 @@ public final class NativeBridge implements AutoCloseable {
                     sizeX, sizeY, sizeZ,
                     xzScale, yScale, baseAmplitude
             );
-            return rc == 0;
+            if (rc == 0) {
+                MemorySegment.copy(fSeg, ValueLayout.JAVA_FLOAT, 0L, out, 0, total);
+                return true;
+            }
+            return false;
         } catch (Throwable t) {
             LOGGER.warn("[Ferrum/Native] addPerlinStackVolume failed — disabling native path: {}", t.getMessage());
             loaded = false;
