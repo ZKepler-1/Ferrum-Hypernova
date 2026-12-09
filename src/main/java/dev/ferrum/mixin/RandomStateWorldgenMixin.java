@@ -1,5 +1,6 @@
 package dev.ferrum.mixin;
 
+import dev.ferrum.worldgen.DensityPoolBudget;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.densityfunction.DensityBufferPool;
 import org.spongepowered.asm.mixin.Mixin;
@@ -22,6 +23,6 @@ public abstract class RandomStateWorldgenMixin {
         )
     )
     private DensityBufferPool ferrum$createLongerRetentionPool(int vanillaMaxAge) {
-        return new DensityBufferPool(Math.max(vanillaMaxAge, 100));
+        return new DensityBufferPool(Math.max(vanillaMaxAge, DensityPoolBudget.retentionTicks()));
     }
 }

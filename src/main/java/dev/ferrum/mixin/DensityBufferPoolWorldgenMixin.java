@@ -1,24 +1,21 @@
 package dev.ferrum.mixin;
 
+import dev.ferrum.worldgen.DensityPoolBudget;
 import net.minecraft.world.level.levelgen.densityfunction.DensityBufferPool;
 import net.minecraft.world.level.levelgen.densityfunction.ScopedDensityBuffer;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
-import org.spongepowered.asm.mixin.Unique;
 
 import java.util.List;
 
 /**
- * Bounds {@link DensityBufferPool} retention strictly and replaces O(n) {@code ArrayList.remove(int)}
- * element shifting with O(1) swap-with-last removal inside {@code tryTakeBest}.
+ * Bounds {@link DensityBufferPool} retention strictly via {@link DensityPoolBudget} and replaces
+ * O(n) {@code ArrayList.remove(int)} element shifting with O(1) swap-with-last removal inside {@code tryTakeBest}.
  */
 @Mixin(DensityBufferPool.class)
 public abstract class DensityBufferPoolWorldgenMixin {
-    @Unique
-    private static final int FERRUM_MAX_POOLED_BUFFERS = 96;
-
     @Shadow
     @Final
     private List<ScopedDensityBuffer> buffers;
@@ -70,7 +67,7 @@ public abstract class DensityBufferPoolWorldgenMixin {
      */
     @Overwrite
     public void release(ScopedDensityBuffer buffer) {
-        if (this.buffers.size() < FERRUM_MAX_POOLED_BUFFERS) {
+        if (this.buffers.size() < DensityPoolBudget.maxPooledBuffers()) {
             this.buffers.add(buffer);
         }
     }

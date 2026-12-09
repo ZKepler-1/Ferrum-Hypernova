@@ -9,16 +9,59 @@ package dev.ferrum.cache;
  * Memory budget: 512 slots * ~14 B = ~7 KiB per active thread (compressed oops).
  */
 public final class ShapeQueryCache {
-    public static final int TABLE_SIZE = 512;
-    private static final int MASK = TABLE_SIZE - 1;
+    public static final int DEFAULT_TABLE_SIZE = 512;
+    public static final int TABLE_SIZE = DEFAULT_TABLE_SIZE;
 
-    private static final ThreadLocal<ShapeQueryCache> LOCAL = ThreadLocal.withInitial(ShapeQueryCache::new);
+    private static volatile int configuredTableSize = DEFAULT_TABLE_SIZE;
+    private static volatile int configuredMask = DEFAULT_TABLE_SIZE - 1;
 
-    private final Object[] keyA = new Object[TABLE_SIZE];
-    private final Object[] keyB = new Object[TABLE_SIZE];
-    private final Object[] keyOp = new Object[TABLE_SIZE];
-    private final byte[] kind = new byte[TABLE_SIZE];
-    private final boolean[] result = new boolean[TABLE_SIZE];
+    private static final ThreadLocal<ShapeQueryCache> LOCAL = ThreadLocal.withInitial(() -> new ShapeQueryCache(configuredTableSize));
+
+    private final int tableSize;
+    private final int mask;
+    private final Object[] keyA;
+    private final Object[] keyB;
+    private final Object[] keyOp;
+    private final byte[] kind;
+    private final boolean[] result;
+
+    public ShapeQueryCache() {
+        this(configuredTableSize);
+    }
+
+    public ShapeQueryCache(int size) {
+        int clamped = normalizeTableSize(size);
+        this.tableSize = clamped;
+        this.mask = clamped - 1;
+        this.keyA = new Object[clamped];
+        this.keyB = new Object[clamped];
+        this.keyOp = new Object[clamped];
+        this.kind = new byte[clamped];
+        this.result = new boolean[clamped];
+    }
+
+    public static void configureTableSize(int size) {
+        int clamped = normalizeTableSize(size);
+        configuredTableSize = clamped;
+        configuredMask = clamped - 1;
+    }
+
+    public static int configuredTableSize() {
+        return configuredTableSize;
+    }
+
+    private static int normalizeTableSize(int size) {
+        int clamped = Math.max(64, Math.min(4096, size));
+        return Integer.highestOneBit(clamped);
+    }
+
+    public int tableSize() {
+        return this.tableSize;
+    }
+
+    public int indexFor(byte queryKind, Object a, Object b, Object op) {
+        return hash(queryKind, a, b, op) & this.mask;
+    }
 
     private long hits;
     private long misses;
@@ -28,11 +71,15 @@ public final class ShapeQueryCache {
     }
 
     public static int slotIndex(byte queryKind, Object a, Object b, Object op) {
+        return hash(queryKind, a, b, op) & configuredMask;
+    }
+
+    private static int hash(byte queryKind, Object a, Object b, Object op) {
         int h = queryKind * 0x9E3779B9;
         h = (h ^ System.identityHashCode(a)) * 0x85EBCA6B;
         h = (h ^ System.identityHashCode(b)) * 0xC2B2AE35;
         h ^= System.identityHashCode(op);
-        return (h ^ (h >>> 16)) & MASK;
+        return h ^ (h >>> 16);
     }
 
     /**
@@ -56,7 +103,7 @@ public final class ShapeQueryCache {
     }
 
     public void clear() {
-        for (int i = 0; i < TABLE_SIZE; i++) {
+        for (int i = 0; i < this.tableSize; i++) {
             kind[i] = 0;
             keyA[i] = null;
             keyB[i] = null;
@@ -73,6 +120,6 @@ public final class ShapeQueryCache {
     }
 
     public static int estimatedBytesPerThread() {
-        return TABLE_SIZE * (3 * 4 + 1 + 1);
+        return configuredTableSize * (3 * 4 + 1 + 1);
     }
 }

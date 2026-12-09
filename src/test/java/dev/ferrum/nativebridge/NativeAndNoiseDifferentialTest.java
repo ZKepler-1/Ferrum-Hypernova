@@ -244,6 +244,13 @@ class NativeAndNoiseDifferentialTest {
         assertEquals(AdaptiveExecutionEngine.Strategy.NATIVE_SIMD, engine.snapshot(b).active());
         assertEquals(1, engine.snapshot(b).switches());
 
+        // Client render-thread boost guard immediately routes dispatch to untimed JAVA_FAST (0)
+        engine.setClientBoostGuard(true);
+        assertEquals(0, engine.beginDispatch(b, true));
+        assertTrue(engine.summary().contains("boostGuard=ON"));
+        engine.setClientBoostGuard(false);
+        assertEquals(1, engine.beginDispatch(b, true));
+
         // Simulate sudden native regression (5000 ns vs 1000 ns) -> must roll back immediately
         for (int i = 0; i < 20; i++) {
             engine.recordSample(b, AdaptiveExecutionEngine.Strategy.NATIVE_SIMD, 5000L);
@@ -254,12 +261,17 @@ class NativeAndNoiseDifferentialTest {
 
     @Test
     void entropySchedulerRespectsBackpressureCancellationAndShutdown() throws Exception {
+        try (EntropyScheduler unused = new EntropyScheduler(HardwareCapabilities.detect(), 2, 8)) {
+            assertFalse(unused.isInitialized(), "EntropyScheduler must stay lazy until first submit");
+        }
         try (EntropyScheduler sched = new EntropyScheduler(HardwareCapabilities.detect(), 1, 8)) {
+            assertFalse(sched.isInitialized());
             CountDownLatch gate = new CountDownLatch(1);
             CompletableFuture<String> blocker = sched.submit(EntropyScheduler.Priority.HIGH, () -> {
                 try { gate.await(5, TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
                 return "done";
             });
+            assertTrue(sched.isInitialized());
             // Flood past bounded queue depth (8) -> must reject with BackpressureException
             boolean sawBackpressure = false;
             for (int i = 0; i < 20; i++) {

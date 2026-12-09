@@ -38,31 +38,49 @@ public final class EntropyScheduler implements AutoCloseable {
     private final AtomicLong completedCount = new AtomicLong(0L);
     private final AtomicLong rejectedCount = new AtomicLong(0L);
     private final AtomicBoolean closed = new AtomicBoolean(false);
-    private final ThreadPoolExecutor executor;
+    private volatile ThreadPoolExecutor executor;
 
     public EntropyScheduler(HardwareCapabilities hardware, int configuredThreads, int maxQueueDepth) {
         this.workerCount = configuredThreads > 0
                 ? Math.max(1, Math.min(configuredThreads, hardware.logicalProcessors()))
                 : hardware.recommendedWorkerThreads();
         this.maxQueueDepth = Math.max(8, maxQueueDepth);
+    }
 
-        AtomicInteger threadId = new AtomicInteger(1);
-        ThreadFactory tf = r -> {
-            Thread t = new Thread(r, "ferrum-entropy-" + threadId.getAndIncrement());
-            t.setDaemon(true);
-            t.setPriority(Thread.NORM_PRIORITY - 1);
-            return t;
-        };
+    private ThreadPoolExecutor getOrCreateExecutor() {
+        ThreadPoolExecutor exec = this.executor;
+        if (exec != null) {
+            return exec;
+        }
+        synchronized (this) {
+            exec = this.executor;
+            if (exec != null || this.closed.get()) {
+                return exec;
+            }
+            AtomicInteger threadId = new AtomicInteger(1);
+            ThreadFactory tf = r -> {
+                Thread t = new Thread(r, "ferrum-entropy-" + threadId.getAndIncrement());
+                t.setDaemon(true);
+                t.setPriority(Thread.NORM_PRIORITY - 1);
+                return t;
+            };
+            exec = new ThreadPoolExecutor(
+                    this.workerCount,
+                    this.workerCount,
+                    30L,
+                    TimeUnit.SECONDS,
+                    new PriorityBlockingQueue<>(),
+                    tf
+            );
+            exec.allowCoreThreadTimeOut(true);
+            this.executor = exec;
+            LOGGER.info("[Ferrum/Scheduler] Initialized lazy pool ({} workers, bounded queue={})", workerCount, maxQueueDepth);
+            return exec;
+        }
+    }
 
-        this.executor = new ThreadPoolExecutor(
-                this.workerCount,
-                this.workerCount,
-                30L,
-                TimeUnit.SECONDS,
-                new PriorityBlockingQueue<>(),
-                tf
-        );
-        this.executor.allowCoreThreadTimeOut(true);
+    public boolean isInitialized() {
+        return this.executor != null;
     }
 
     public <T> CompletableFuture<T> submit(Priority priority, Supplier<T> task) {
@@ -82,7 +100,14 @@ public final class EntropyScheduler implements AutoCloseable {
 
         PrioritizedTask<T> wrapped = new PrioritizedTask<>(priority.rank, seqGen.getAndIncrement(), task, future, pendingCount, completedCount);
         try {
-            executor.execute(wrapped);
+            ThreadPoolExecutor exec = getOrCreateExecutor();
+            if (exec == null) {
+                pendingCount.decrementAndGet();
+                rejectedCount.incrementAndGet();
+                future.cancel(false);
+                return future;
+            }
+            exec.execute(wrapped);
         } catch (Throwable t) {
             pendingCount.decrementAndGet();
             rejectedCount.incrementAndGet();
@@ -108,13 +133,20 @@ public final class EntropyScheduler implements AutoCloseable {
         if (!closed.compareAndSet(false, true)) {
             return;
         }
-        executor.shutdown();
+        ThreadPoolExecutor exec;
+        synchronized (this) {
+            exec = this.executor;
+        }
+        if (exec == null) {
+            return;
+        }
+        exec.shutdown();
         try {
-            if (!executor.awaitTermination(2, TimeUnit.SECONDS)) {
-                executor.shutdownNow();
+            if (!exec.awaitTermination(2, TimeUnit.SECONDS)) {
+                exec.shutdownNow();
             }
         } catch (InterruptedException e) {
-            executor.shutdownNow();
+            exec.shutdownNow();
             Thread.currentThread().interrupt();
         }
         LOGGER.debug("[Ferrum/Scheduler] Shutdown complete (completed={}, rejected={})",

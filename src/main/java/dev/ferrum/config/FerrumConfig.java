@@ -9,13 +9,14 @@ import java.nio.file.Path;
 import java.util.Properties;
 
 /**
- * Persistent, reversible configuration for Ferrum Hypernova.
- * Every optimization feature has an explicit toggle; unvalidated experiments default to false.
+ * Persistent, reversible configuration for Ferrum Hypernova (schema v2, backward-compatible with v1).
+ * Every optimization feature has an explicit toggle and system-property override.
  */
 public final class FerrumConfig {
-    public static final int SCHEMA_VERSION = 1;
+    public static final int SCHEMA_VERSION = 2;
 
     private PerformanceProfile profile = PerformanceProfile.BALANCED;
+    private ClientNativePolicy clientNativePolicy = ClientNativePolicy.AUTO;
     private boolean telemetryEnabled = true;
     private boolean telemetryPeriodicLog = false;
     private int telemetryLogIntervalSeconds = 30;
@@ -27,13 +28,14 @@ public final class FerrumConfig {
     private boolean renderCullingOptimizationEnabled = true;
     private boolean memoryOptimizationEnabled = true;
     private boolean worldgenNoiseOptimizationEnabled = true;
-    private int schedulerMaxThreads = 0; // 0 = auto (bounded heuristic)
+    private boolean strictCompatDelegation = false;
+    private int schedulerMaxThreads = 0; // 0 = auto (bounded heuristic, lazy pool)
     private int cacheMemoryBudgetMiB = 8;
 
     public static boolean isPassthroughMode() {
         String prop = System.getProperty("ferrum.passthrough",
                 System.getenv().getOrDefault("FERRUM_PASSTHROUGH", "false"));
-        return "true".equalsIgnoreCase(prop.trim()) || "1".equals(prop.trim());
+        return "true".equalsIgnoreCase(prop.trim()) || "1".equalsIgnoreCase(prop.trim());
     }
 
     public static FerrumConfig defaults() {
@@ -57,6 +59,7 @@ public final class FerrumConfig {
         Properties p = new Properties();
         p.load(reader);
         profile = PerformanceProfile.parseOrDefault(p.getProperty("profile"), PerformanceProfile.BALANCED);
+        clientNativePolicy = ClientNativePolicy.parseOrDefault(p.getProperty("native.clientPolicy"), ClientNativePolicy.AUTO);
         telemetryEnabled = parseBool(p, "telemetry.enabled", telemetryEnabled);
         telemetryPeriodicLog = parseBool(p, "telemetry.periodicLog", telemetryPeriodicLog);
         telemetryLogIntervalSeconds = clamp(parseInt(p, "telemetry.logIntervalSeconds", telemetryLogIntervalSeconds), 5, 3600);
@@ -68,6 +71,7 @@ public final class FerrumConfig {
         renderCullingOptimizationEnabled = parseBool(p, "opt.renderCulling", renderCullingOptimizationEnabled);
         memoryOptimizationEnabled = parseBool(p, "opt.memory", memoryOptimizationEnabled);
         worldgenNoiseOptimizationEnabled = parseBool(p, "opt.worldgenNoise", worldgenNoiseOptimizationEnabled);
+        strictCompatDelegation = parseBool(p, "compat.strictDelegate", strictCompatDelegation);
         schedulerMaxThreads = clamp(parseInt(p, "scheduler.maxThreads", schedulerMaxThreads), 0, 16);
         cacheMemoryBudgetMiB = clamp(parseInt(p, "memory.cacheBudgetMiB", cacheMemoryBudgetMiB), 1, 64);
     }
@@ -80,8 +84,11 @@ public final class FerrumConfig {
         try (Writer writer = Files.newBufferedWriter(path, StandardCharsets.UTF_8)) {
             writer.write("# Ferrum Hypernova Configuration (schema v" + SCHEMA_VERSION + ")\n");
             writer.write("# Set any opt.* flag to false to revert that optimization to vanilla behavior.\n");
+            writer.write("# profile: CONSERVATIVE | BALANCED | AGGRESSIVE\n");
+            writer.write("# native.clientPolicy: AUTO | JAVA_PREFERRED | FORCE_NATIVE\n");
             writer.write("schemaVersion=" + SCHEMA_VERSION + "\n");
             writer.write("profile=" + profile.name() + "\n");
+            writer.write("native.clientPolicy=" + clientNativePolicy.name() + "\n");
             writer.write("telemetry.enabled=" + telemetryEnabled + "\n");
             writer.write("telemetry.periodicLog=" + telemetryPeriodicLog + "\n");
             writer.write("telemetry.logIntervalSeconds=" + telemetryLogIntervalSeconds + "\n");
@@ -93,12 +100,29 @@ public final class FerrumConfig {
             writer.write("opt.renderCulling=" + renderCullingOptimizationEnabled + "\n");
             writer.write("opt.memory=" + memoryOptimizationEnabled + "\n");
             writer.write("opt.worldgenNoise=" + worldgenNoiseOptimizationEnabled + "\n");
+            writer.write("compat.strictDelegate=" + strictCompatDelegation + "\n");
             writer.write("scheduler.maxThreads=" + schedulerMaxThreads + "\n");
             writer.write("memory.cacheBudgetMiB=" + cacheMemoryBudgetMiB + "\n");
         }
     }
 
     public void applySystemOverrides() {
+        String profOverride = System.getProperty("ferrum.profile");
+        if (profOverride != null) {
+            profile = PerformanceProfile.parseOrDefault(profOverride, profile);
+        }
+        String policyOverride = System.getProperty("ferrum.native.clientPolicy");
+        if (policyOverride != null) {
+            clientNativePolicy = ClientNativePolicy.parseOrDefault(policyOverride, clientNativePolicy);
+        }
+        String budgetOverride = System.getProperty("ferrum.memory.cacheBudgetMiB");
+        if (budgetOverride != null) {
+            try {
+                cacheMemoryBudgetMiB = clamp(Integer.parseInt(budgetOverride.trim()), 1, 64);
+            } catch (NumberFormatException ignored) {}
+        }
+        strictCompatDelegation = overrideBool("ferrum.compat.strictDelegate", strictCompatDelegation);
+
         if (isPassthroughMode()) {
             nativeAccelerationEnabled = false;
             adaptiveExecutionEnabled = false;
@@ -121,7 +145,62 @@ public final class FerrumConfig {
         telemetryPeriodicLog = overrideBool("ferrum.telemetry.periodicLog", telemetryPeriodicLog);
     }
 
+    /**
+     * Resolves whether active 3D client rendering should defer background AVX2 downcalls to JAVA_FAST.
+     */
+    public boolean shouldGuardClientRenderBoost() {
+        return switch (clientNativePolicy) {
+            case FORCE_NATIVE -> false;
+            case JAVA_PREFERRED -> true;
+            case AUTO -> !profile.clientRenderAvx2Default();
+        };
+    }
+
+    /**
+     * Computes deterministic power-of-two table sizes and pool limits bounded by {@code memory.cacheBudgetMiB}
+     * and the selected {@link PerformanceProfile}.
+     */
+    public ResolvedBudget resolveCacheBudget(int logicalProcessors) {
+        int threads = Math.max(4, logicalProcessors + 4);
+        long totalBytes = (long) cacheMemoryBudgetMiB * 1024L * 1024L;
+        long threadLocalBytes = totalBytes / 4L;
+        long perThreadBytes = Math.max(8192L, threadLocalBytes / threads);
+
+        // BiomeQueryCache costs ~64 B/slot (2 tables * 32 B); ShapeQueryCache costs ~14 B/slot (~16 B aligned).
+        int biomeSlots = largestPow2AtMost((int) Math.min(profile.maxBiomeTableSize(), (perThreadBytes * 3L / 4L) / 64L), 64);
+        int shapeSlots = largestPow2AtMost((int) Math.min(profile.maxShapeTableSize(), (perThreadBytes / 4L) / 16L), 64);
+
+        // DensityBufferPool entries average ~64 KiB each under pooled steady-state chunk generation.
+        long poolBudgetBytes = (totalBytes * 3L) / 4L;
+        int maxPoolBufs = clamp((int) (poolBudgetBytes / (64L * 1024L)), 16, profile.maxDensityPoolBuffers());
+        int retentionTicks = profile.densityPoolRetentionTicks();
+
+        // Bound per-thread off-heap FFM float scratch inside the profile and memory budget (32 KiB .. 256 KiB).
+        int nativeScratchBytes = clamp(
+                largestPow2AtMost((int) Math.min(profile.maxNativeScratchBytes(), perThreadBytes), 32 * 1024),
+                32 * 1024,
+                256 * 1024
+        );
+        return new ResolvedBudget(biomeSlots, shapeSlots, maxPoolBufs, retentionTicks, nativeScratchBytes);
+    }
+
+    public record ResolvedBudget(
+            int biomeTableSize,
+            int shapeTableSize,
+            int densityPoolMaxBuffers,
+            int densityPoolRetentionTicks,
+            int nativeScratchMaxBytes
+    ) {}
+
+    private static int largestPow2AtMost(int value, int floorPow2) {
+        if (value <= floorPow2) {
+            return floorPow2;
+        }
+        return Integer.highestOneBit(value);
+    }
+
     public PerformanceProfile profile() { return profile; }
+    public ClientNativePolicy clientNativePolicy() { return clientNativePolicy; }
     public boolean telemetryEnabled() { return telemetryEnabled; }
     public boolean telemetryPeriodicLog() { return telemetryPeriodicLog; }
     public int telemetryLogIntervalSeconds() { return telemetryLogIntervalSeconds; }
@@ -133,12 +212,17 @@ public final class FerrumConfig {
     public boolean renderCullingOptimizationEnabled() { return renderCullingOptimizationEnabled; }
     public boolean memoryOptimizationEnabled() { return memoryOptimizationEnabled; }
     public boolean worldgenNoiseOptimizationEnabled() { return worldgenNoiseOptimizationEnabled; }
+    public boolean strictCompatDelegation() { return strictCompatDelegation; }
     public int schedulerMaxThreads() { return schedulerMaxThreads; }
     public int cacheMemoryBudgetMiB() { return cacheMemoryBudgetMiB; }
 
+    public FerrumConfig withProfile(PerformanceProfile v) { this.profile = v; return this; }
+    public FerrumConfig withClientNativePolicy(ClientNativePolicy v) { this.clientNativePolicy = v; return this; }
+    public FerrumConfig withCacheMemoryBudgetMiB(int v) { this.cacheMemoryBudgetMiB = clamp(v, 1, 64); return this; }
     public FerrumConfig withNativeEnabled(boolean v) { this.nativeAccelerationEnabled = v; return this; }
     public FerrumConfig withShapeCacheEnabled(boolean v) { this.shapeCacheEnabled = v; return this; }
     public FerrumConfig withBiomeOptimizationEnabled(boolean v) { this.biomeOptimizationEnabled = v; return this; }
+    public FerrumConfig withStrictCompatDelegation(boolean v) { this.strictCompatDelegation = v; return this; }
 
     private static boolean parseBool(Properties p, String key, boolean fallback) {
         String v = p.getProperty(key);

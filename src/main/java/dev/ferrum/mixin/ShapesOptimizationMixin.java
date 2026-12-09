@@ -35,7 +35,7 @@ public abstract class ShapesOptimizationMixin {
             return false;
         }
         ShapeQueryCache cache = ShapeQueryCache.local();
-        int idx = ShapeQueryCache.slotIndex(KIND_BLOCK_OCCLUDES, a, b, dir);
+        int idx = cache.indexFor(KIND_BLOCK_OCCLUDES, a, b, dir);
         int hit = cache.probeAt(idx, KIND_BLOCK_OCCLUDES, a, b, dir);
         if (hit >= 0) {
             return hit == 1;
@@ -59,7 +59,7 @@ public abstract class ShapesOptimizationMixin {
             return false;
         }
         ShapeQueryCache cache = ShapeQueryCache.local();
-        int idx = ShapeQueryCache.slotIndex(KIND_FACE_OCCLUDES, a, b, null);
+        int idx = cache.indexFor(KIND_FACE_OCCLUDES, a, b, null);
         int hit = cache.probeAt(idx, KIND_FACE_OCCLUDES, a, b, null);
         if (hit >= 0) {
             return hit == 1;
@@ -83,7 +83,7 @@ public abstract class ShapesOptimizationMixin {
             return op.apply(!aEmpty, !bEmpty);
         }
         ShapeQueryCache cache = ShapeQueryCache.local();
-        int idx = ShapeQueryCache.slotIndex(KIND_JOIN_NOT_EMPTY, a, b, op);
+        int idx = cache.indexFor(KIND_JOIN_NOT_EMPTY, a, b, op);
         int hit = cache.probeAt(idx, KIND_JOIN_NOT_EMPTY, a, b, op);
         if (hit >= 0) {
             return hit == 1;
@@ -100,7 +100,7 @@ public abstract class ShapesOptimizationMixin {
             return true;
         }
         ShapeQueryCache cache = ShapeQueryCache.local();
-        int idx = ShapeQueryCache.slotIndex(KIND_MERGED_FACE_OCCLUDES, a, b, dir);
+        int idx = cache.indexFor(KIND_MERGED_FACE_OCCLUDES, a, b, dir);
         int hit = cache.probeAt(idx, KIND_MERGED_FACE_OCCLUDES, a, b, dir);
         if (hit >= 0) {
             return hit == 1;

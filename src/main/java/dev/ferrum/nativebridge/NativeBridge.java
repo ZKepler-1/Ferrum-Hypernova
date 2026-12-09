@@ -17,10 +17,11 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 
 /**
- * Optional Rust FFM (Java 25 Foreign Function & Memory) acceleration bridge (ABI v2).
+ * Optional Rust FFM (Java 25 Foreign Function & Memory) acceleration bridge.
  *
- * Uses Linker.Option.critical(true) on pure compute kernels so Java float[] buffers
- * are passed directly without off-heap copying or thread-state transitions.
+ * Uses standard safepoint-safe downcalls backed by bounded per-thread Arena.ofAuto()
+ * off-heap scratch buffers (avoiding Linker.Option.critical(true) heap pinning and G1GC
+ * Eden pinning spikes under concurrent chunk generation).
  *
  * Never mandatory: any load, permission (--enable-native-access), or ABI failure
  * transparently falls back to the 0-ULP bit-exact Java engine.
@@ -54,8 +55,18 @@ public final class NativeBridge implements AutoCloseable {
      * Eliminates G1GC region pinning (JEP 423) and safepoint delays caused by Linker.Option.critical(true)
      * when 10+ parallel chunk worker threads run native AVX2 noise concurrently.
      */
+    private static volatile int maxRetainedScratchFloats = 32_768; // 128 KiB default cap per worker thread
+
+    public static void configureScratchCapBytes(int maxBytes) {
+        int clamped = Math.max(32 * 1024, Math.min(256 * 1024, maxBytes));
+        maxRetainedScratchFloats = clamped / 4;
+    }
+
+    public static int configuredScratchCapBytes() {
+        return maxRetainedScratchFloats * 4;
+    }
+
     private static final class OffHeapScratch {
-        private static final int MAX_RETAINED_FLOATS = 32_768; // 128 KiB cap per worker thread
         MemorySegment floatBuf = Arena.ofAuto().allocate(4096L * 4L, 64L);
         int floatCap = 4096;
         final MemorySegment permBuf = Arena.ofAuto().allocate(256L, 64L);
@@ -64,10 +75,11 @@ public final class NativeBridge implements AutoCloseable {
             if (required <= floatCap) {
                 return floatBuf;
             }
-            if (required > MAX_RETAINED_FLOATS) {
+            int capLimit = maxRetainedScratchFloats;
+            if (required > capLimit) {
                 return Arena.ofAuto().allocate((long) required * 4L, 64L);
             }
-            int newCap = Math.min(MAX_RETAINED_FLOATS, Math.max(required, floatCap << 1));
+            int newCap = Math.min(capLimit, Math.max(required, floatCap << 1));
             floatBuf = Arena.ofAuto().allocate((long) newCap * 4L, 64L);
             floatCap = newCap;
             return floatBuf;

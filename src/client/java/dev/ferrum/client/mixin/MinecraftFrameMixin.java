@@ -19,8 +19,20 @@ public abstract class MinecraftFrameMixin {
     @Unique
     private long ferrum$lastFrameEndNanos = 0L;
 
+    @Unique
+    private boolean ferrum$lastWorldRenderActive = false;
+
     @Inject(method = "renderFrame(Z)V", at = @At("TAIL"))
     private void ferrum$onRenderFrameEnd(boolean renderLevel, CallbackInfo ci) {
+        Minecraft mc = (Minecraft) (Object) this;
+        boolean worldActive = renderLevel && mc.level != null;
+        if (worldActive != this.ferrum$lastWorldRenderActive) {
+            this.ferrum$lastWorldRenderActive = worldActive;
+            FerrumKernel kernel = FerrumKernel.getOrNull();
+            if (kernel != null) {
+                kernel.setClientWorldRenderActive(worldActive);
+            }
+        }
         long now = System.nanoTime();
         long prev = ferrum$lastFrameEndNanos;
         ferrum$lastFrameEndNanos = now;
@@ -33,7 +45,7 @@ public abstract class MinecraftFrameMixin {
             pulse.recordFrameIntervalNanos(interval);
         }
         if (ClientBenchmarkRunner.isEnabled()) {
-            ClientBenchmarkRunner.onFrameEnd((Minecraft) (Object) this, interval);
+            ClientBenchmarkRunner.onFrameEnd(mc, interval);
         }
     }
 }

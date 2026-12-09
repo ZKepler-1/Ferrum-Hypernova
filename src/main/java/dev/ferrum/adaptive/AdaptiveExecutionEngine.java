@@ -55,14 +55,38 @@ public final class AdaptiveExecutionEngine {
     }
 
     private final boolean enabled;
+    private final double switchHysteresis;
+    private volatile boolean clientBoostGuard = false;
     private final BucketState[] buckets = new BucketState[BUCKET_COUNT];
     private final ThreadLocal<long[]> localCounters = ThreadLocal.withInitial(() -> new long[BUCKET_COUNT]);
 
     public AdaptiveExecutionEngine(boolean enabled) {
+        this(enabled, SWITCH_HYSTERESIS);
+    }
+
+    public AdaptiveExecutionEngine(boolean enabled, double switchHysteresis) {
         this.enabled = enabled;
+        this.switchHysteresis = Math.max(0.50, Math.min(0.99, switchHysteresis));
         for (int i = 0; i < BUCKET_COUNT; i++) {
             buckets[i] = new BucketState();
         }
+    }
+
+    /**
+     * When enabled (active 3D client rendering under power-aware AUTO/JAVA_PREFERRED policy),
+     * routes background noise kernels to JAVA_FAST so multi-threaded 256-bit AVX2 execution
+     * does not throttle the single-core render thread's boost frequency under PPT/TDP limits.
+     */
+    public void setClientBoostGuard(boolean active) {
+        this.clientBoostGuard = active;
+    }
+
+    public boolean isClientBoostGuardActive() {
+        return this.clientBoostGuard;
+    }
+
+    public double switchHysteresis() {
+        return this.switchHysteresis;
     }
 
     public static int bucketForSamples(int totalWorkUnits) {
@@ -80,7 +104,7 @@ public final class AdaptiveExecutionEngine {
      *   3 = NATIVE_SIMD (measure and call recordSample)
      */
     public int beginDispatch(int bucket, boolean nativeAvailable) {
-        if (!nativeAvailable) {
+        if (!nativeAvailable || clientBoostGuard) {
             return 0;
         }
         if (!enabled) {
@@ -144,11 +168,11 @@ public final class AdaptiveExecutionEngine {
             return;
         }
 
-        if (b.active == Strategy.JAVA_FAST && b.nativeEmaNs < b.javaEmaNs * SWITCH_HYSTERESIS) {
+        if (b.active == Strategy.JAVA_FAST && b.nativeEmaNs < b.javaEmaNs * switchHysteresis) {
             b.active = Strategy.NATIVE_SIMD;
             b.lastSwitchCall = nowCall;
             b.switches++;
-        } else if (b.active == Strategy.NATIVE_SIMD && b.javaEmaNs < b.nativeEmaNs * SWITCH_HYSTERESIS) {
+        } else if (b.active == Strategy.NATIVE_SIMD && b.javaEmaNs < b.nativeEmaNs * switchHysteresis) {
             b.active = Strategy.JAVA_FAST;
             b.lastSwitchCall = nowCall;
             b.switches++;
@@ -163,6 +187,9 @@ public final class AdaptiveExecutionEngine {
 
     public String summary() {
         StringBuilder sb = new StringBuilder();
+        if (clientBoostGuard) {
+            sb.append("boostGuard=ON | ");
+        }
         String[] names = {"SMALL", "MED", "LARGE"};
         for (int i = 0; i < BUCKET_COUNT; i++) {
             BucketSnapshot s = snapshot(i);

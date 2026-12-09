@@ -15,35 +15,86 @@ import java.util.concurrent.atomic.AtomicLong;
  * Managers are keyed by monotonic 64-bit IDs; clearAll() wipes Holder references on world shutdown.
  */
 public final class BiomeQueryCache {
-    public static final int TABLE_SIZE = 512;
-    private static final int MASK = TABLE_SIZE - 1;
+    public static final int DEFAULT_TABLE_SIZE = 512;
+    public static final int TABLE_SIZE = DEFAULT_TABLE_SIZE;
+
+    private static volatile int configuredTableSize = DEFAULT_TABLE_SIZE;
+    private static volatile int configuredMask = DEFAULT_TABLE_SIZE - 1;
 
     private static final AtomicLong NEXT_MANAGER_ID = new AtomicLong(1L);
     private static final AtomicLong GLOBAL_EPOCH = new AtomicLong(1L);
     private static final CopyOnWriteArrayList<WeakReference<BiomeQueryCache>> INSTANCES = new CopyOnWriteArrayList<>();
 
     private static final ThreadLocal<BiomeQueryCache> LOCAL = ThreadLocal.withInitial(() -> {
-        BiomeQueryCache cache = new BiomeQueryCache();
+        BiomeQueryCache cache = new BiomeQueryCache(configuredTableSize);
         INSTANCES.add(new WeakReference<>(cache));
         pruneDeadRefs();
         return cache;
     });
 
+    private final int tableSize;
+    private final int mask;
+
     // Tier 1: exact block-coordinate results
-    private final long[] blkMgr = new long[TABLE_SIZE];
-    private final long[] blkEpoch = new long[TABLE_SIZE];
-    private final int[] blkX = new int[TABLE_SIZE];
-    private final int[] blkY = new int[TABLE_SIZE];
-    private final int[] blkZ = new int[TABLE_SIZE];
-    private final Object[] blkVal = new Object[TABLE_SIZE];
+    private final long[] blkMgr;
+    private final long[] blkEpoch;
+    private final int[] blkX;
+    private final int[] blkY;
+    private final int[] blkZ;
+    private final Object[] blkVal;
 
     // Tier 2: noise-biome quart-coordinate results (4x4x4 block volume per entry)
-    private final long[] qMgr = new long[TABLE_SIZE];
-    private final long[] qEpoch = new long[TABLE_SIZE];
-    private final int[] qX = new int[TABLE_SIZE];
-    private final int[] qY = new int[TABLE_SIZE];
-    private final int[] qZ = new int[TABLE_SIZE];
-    private final Object[] qVal = new Object[TABLE_SIZE];
+    private final long[] qMgr;
+    private final long[] qEpoch;
+    private final int[] qX;
+    private final int[] qY;
+    private final int[] qZ;
+    private final Object[] qVal;
+
+    public BiomeQueryCache() {
+        this(configuredTableSize);
+    }
+
+    public BiomeQueryCache(int size) {
+        int clamped = normalizeTableSize(size);
+        this.tableSize = clamped;
+        this.mask = clamped - 1;
+        this.blkMgr = new long[clamped];
+        this.blkEpoch = new long[clamped];
+        this.blkX = new int[clamped];
+        this.blkY = new int[clamped];
+        this.blkZ = new int[clamped];
+        this.blkVal = new Object[clamped];
+        this.qMgr = new long[clamped];
+        this.qEpoch = new long[clamped];
+        this.qX = new int[clamped];
+        this.qY = new int[clamped];
+        this.qZ = new int[clamped];
+        this.qVal = new Object[clamped];
+    }
+
+    public static void configureTableSize(int size) {
+        int clamped = normalizeTableSize(size);
+        configuredTableSize = clamped;
+        configuredMask = clamped - 1;
+    }
+
+    public static int configuredTableSize() {
+        return configuredTableSize;
+    }
+
+    private static int normalizeTableSize(int size) {
+        int clamped = Math.max(64, Math.min(4096, size));
+        return Integer.highestOneBit(clamped);
+    }
+
+    public int tableSize() {
+        return this.tableSize;
+    }
+
+    public int indexFor(long managerId, int x, int y, int z) {
+        return hash(managerId, x, y, z) & this.mask;
+    }
 
     private long blockHits;
     private long blockMisses;
@@ -95,11 +146,15 @@ public final class BiomeQueryCache {
     }
 
     public static int slotIndex(long managerId, int x, int y, int z) {
+        return hash(managerId, x, y, z) & configuredMask;
+    }
+
+    private static int hash(long managerId, int x, int y, int z) {
         int h = (int) (managerId ^ (managerId >>> 32)) * 0x9E3779B9;
         h = (h ^ x) * 0x85EBCA6B;
         h = (h ^ y) * 0xC2B2AE35;
         h ^= z;
-        return (h ^ (h >>> 16)) & MASK;
+        return h ^ (h >>> 16);
     }
 
     public Object probeBlock(int idx, long managerId, long epoch, int x, int y, int z) {
@@ -147,7 +202,7 @@ public final class BiomeQueryCache {
     }
 
     public void clear() {
-        for (int i = 0; i < TABLE_SIZE; i++) {
+        for (int i = 0; i < this.tableSize; i++) {
             blkEpoch[i] = 0L;
             blkVal[i] = null;
             qEpoch[i] = 0L;
@@ -161,7 +216,7 @@ public final class BiomeQueryCache {
     public long quartMisses() { return quartMisses; }
 
     public static int estimatedBytesPerThread() {
-        // 2 tables * 512 slots * (8+8+4+4+4+4 bytes) = 32 KiB per active thread
-        return 2 * TABLE_SIZE * 32;
+        // 2 tables * configuredTableSize slots * (8+8+4+4+4+4 bytes)
+        return 2 * configuredTableSize * 32;
     }
 }

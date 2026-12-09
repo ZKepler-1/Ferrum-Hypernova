@@ -1,13 +1,17 @@
 package dev.ferrum.core;
 
 import dev.ferrum.adaptive.AdaptiveExecutionEngine;
+import dev.ferrum.cache.BiomeQueryCache;
+import dev.ferrum.cache.ShapeQueryCache;
 import dev.ferrum.compatibility.Capability;
 import dev.ferrum.compatibility.CompatibilityLedger;
+import dev.ferrum.config.ClientNativePolicy;
 import dev.ferrum.config.FerrumConfig;
 import dev.ferrum.hardware.HardwareCapabilities;
 import dev.ferrum.nativebridge.NativeBridge;
 import dev.ferrum.profiler.PulseEngine;
 import dev.ferrum.scheduler.EntropyScheduler;
+import dev.ferrum.worldgen.DensityPoolBudget;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -34,7 +38,10 @@ public final class FerrumKernel {
     private final AdaptiveExecutionEngine adaptive;
     private final EntropyScheduler scheduler;
     private final ModuleRegistry modules;
+    private final FerrumConfig.ResolvedBudget cacheBudget;
     private final boolean passthrough;
+    private volatile boolean clientEnvironment = false;
+    private volatile boolean clientWorldRenderActive = false;
     private boolean started = false;
 
     private FerrumKernel(
@@ -45,14 +52,49 @@ public final class FerrumKernel {
         this.config = config;
         this.hardware = hardware;
         this.compatibility = compatibility;
+        this.passthrough = FerrumConfig.isPassthroughMode();
+        this.cacheBudget = config.resolveCacheBudget(hardware.logicalProcessors());
+        applyCacheBudget();
         this.pulse = new PulseEngine();
         this.pulse.setEnabled(config.telemetryEnabled());
         this.nativeBridge = new NativeBridge(hardware);
-        this.adaptive = new AdaptiveExecutionEngine(config.adaptiveExecutionEnabled());
+        this.adaptive = new AdaptiveExecutionEngine(
+                config.adaptiveExecutionEnabled(),
+                config.profile().nativeSwitchHysteresis()
+        );
         this.scheduler = new EntropyScheduler(hardware, config.schedulerMaxThreads(), 256);
         this.modules = new ModuleRegistry();
-        this.passthrough = FerrumConfig.isPassthroughMode();
         applyConfigToLedger();
+    }
+
+    private void applyCacheBudget() {
+        BiomeQueryCache.configureTableSize(cacheBudget.biomeTableSize());
+        ShapeQueryCache.configureTableSize(cacheBudget.shapeTableSize());
+        DensityPoolBudget.configure(cacheBudget.densityPoolMaxBuffers(), cacheBudget.densityPoolRetentionTicks());
+        NativeBridge.configureScratchCapBytes(cacheBudget.nativeScratchMaxBytes());
+    }
+
+    public void markClientEnvironment() {
+        this.clientEnvironment = true;
+        refreshClientBoostGuard();
+    }
+
+    public void setClientWorldRenderActive(boolean active) {
+        if (this.clientWorldRenderActive == active) {
+            return;
+        }
+        this.clientWorldRenderActive = active;
+        refreshClientBoostGuard();
+    }
+
+    private void refreshClientBoostGuard() {
+        if (!clientEnvironment) {
+            adaptive.setClientBoostGuard(false);
+            return;
+        }
+        boolean guard = config.clientNativePolicy() == ClientNativePolicy.JAVA_PREFERRED
+                || (clientWorldRenderActive && config.shouldGuardClientRenderBoost());
+        adaptive.setClientBoostGuard(guard);
     }
 
     public static synchronized FerrumKernel bootstrap(
@@ -71,7 +113,7 @@ public final class FerrumKernel {
             cfg.applySystemOverrides();
         }
         HardwareCapabilities hw = HardwareCapabilities.detect();
-        CompatibilityLedger ledger = new CompatibilityLedger(modVersionLookup);
+        CompatibilityLedger ledger = new CompatibilityLedger(modVersionLookup, cfg.strictCompatDelegation());
         FerrumKernel kernel = new FerrumKernel(cfg, hw, ledger);
         kernel.startCore();
         instance = kernel;
@@ -115,8 +157,12 @@ public final class FerrumKernel {
         }
         started = true;
 
-        LOGGER.info("[Ferrum] Ferrum Hypernova {} starting (profile={}, passthrough={})",
-                VERSION, config.profile(), passthrough);
+        LOGGER.info("[Ferrum] Ferrum Hypernova {} starting (profile={}, clientNativePolicy={}, budget={} MiB, passthrough={})",
+                VERSION, config.profile(), config.clientNativePolicy(), config.cacheMemoryBudgetMiB(), passthrough);
+        LOGGER.info("[Ferrum] Budget sizing: biomeSlots={}, shapeSlots={}, densityPoolCap={} ({}t), nativeScratch={} KiB",
+                cacheBudget.biomeTableSize(), cacheBudget.shapeTableSize(),
+                cacheBudget.densityPoolMaxBuffers(), cacheBudget.densityPoolRetentionTicks(),
+                cacheBudget.nativeScratchMaxBytes() / 1024);
         LOGGER.info("[Ferrum] Hardware: {}", hardware.summary());
         if (!compatibility.detectedMods().isEmpty()) {
             LOGGER.info("[Ferrum] Detected companion mods: {}", compatibility.detectedMods());
@@ -140,7 +186,7 @@ public final class FerrumKernel {
         modules.register(new FerrumModule() {
             @Override public String id() { return "entropy-scheduler"; }
             @Override public void start(FerrumKernel k) {
-                LOGGER.info("[Ferrum/Scheduler] EntropyScheduler active ({} workers, bounded queue=256)", scheduler.workerCount());
+                LOGGER.info("[Ferrum/Scheduler] EntropyScheduler standby (lazy, max {} workers, bounded queue=256)", scheduler.workerCount());
             }
             @Override public void stop() { scheduler.close(); }
         });
@@ -181,5 +227,6 @@ public final class FerrumKernel {
     public AdaptiveExecutionEngine adaptive() { return adaptive; }
     public EntropyScheduler scheduler() { return scheduler; }
     public ModuleRegistry modules() { return modules; }
+    public FerrumConfig.ResolvedBudget cacheBudget() { return cacheBudget; }
     public boolean isPassthrough() { return passthrough; }
 }

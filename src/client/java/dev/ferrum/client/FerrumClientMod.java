@@ -26,9 +26,11 @@ public final class FerrumClientMod implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         FerrumKernel kernel = FerrumMod.ensureKernel();
+        kernel.markClientEnvironment();
         boolean sodium = kernel.compatibility().isModPresent("sodium");
-        LOGGER.info("[Ferrum/Client] Client initialized (chunk.render={}, sodium={})",
-                kernel.compatibility().entry(Capability.CHUNK_RENDER).decision(), sodium);
+        LOGGER.info("[Ferrum/Client] Client initialized (chunk.render={}, sodium={}, clientNativePolicy={}, boostGuardOnRender={})",
+                kernel.compatibility().entry(Capability.CHUNK_RENDER).decision(), sodium,
+                kernel.config().clientNativePolicy(), kernel.config().shouldGuardClientRenderBoost());
 
         ClientChunkEvents.CHUNK_LOAD.register((world, chunk) -> BiomeQueryCache.bumpEpoch());
         ClientChunkEvents.CHUNK_UNLOAD.register((world, chunk) -> BiomeQueryCache.bumpEpoch());
