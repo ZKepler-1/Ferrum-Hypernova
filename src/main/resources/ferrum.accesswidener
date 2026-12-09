@@ -19,3 +19,11 @@ accessible field net/minecraft/world/level/levelgen/synth/GradientNoise offsetZ 
 accessible class net/minecraft/world/level/levelgen/synth/NoiseStack$Perlin
 accessible method net/minecraft/world/level/levelgen/synth/NoiseStack <init> ([Lnet/minecraft/world/level/levelgen/synth/NoiseStack$Layer;)V
 accessible field net/minecraft/world/level/levelgen/synth/NoiseStack layers [Lnet/minecraft/world/level/levelgen/synth/NoiseStack$Layer;
+accessible class net/minecraft/world/level/levelgen/densityfunction/SamplerContext$CacheCell
+accessible field net/minecraft/world/level/levelgen/densityfunction/SamplerContext$CacheCell volume Lnet/minecraft/world/level/levelgen/densityfunction/DensityVolume;
+accessible field net/minecraft/world/level/levelgen/densityfunction/SamplerContext$CacheCell buffer Lnet/minecraft/world/level/levelgen/densityfunction/ScopedDensityBuffer;
+accessible field net/minecraft/world/level/levelgen/XoroshiroRandomSource$XoroshiroPositionalRandomFactory seedLo J
+accessible field net/minecraft/world/level/levelgen/XoroshiroRandomSource$XoroshiroPositionalRandomFactory seedHi J
+accessible field net/minecraft/world/level/levelgen/XoroshiroRandomSource randomNumberGenerator Lnet/minecraft/world/level/levelgen/Xoroshiro128PlusPlus;
+accessible field net/minecraft/world/level/levelgen/Xoroshiro128PlusPlus seedLo J
+accessible field net/minecraft/world/level/levelgen/Xoroshiro128PlusPlus seedHi J

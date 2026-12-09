@@ -11,7 +11,14 @@
     "DataLayerStorageMapLightMixin",
     "PalettedContainerMemoryMixin",
     "PerlinNoiseWorldgenMixin",
-    "NoiseStackPerlinWorldgenMixin"
+    "NoiseStackPerlinWorldgenMixin",
+    "SamplerContextWorldgenMixin",
+    "NoiseChunkWorldgenMixin",
+    "DensityBufferPoolWorldgenMixin",
+    "XoroshiroRandomSourceWorldgenMixin",
+    "VerticalGradientConditionWorldgenMixin",
+    "MaterialSystemWorldgenMixin",
+    "AquiferWorldgenMixin"
   ],
   "injectors": {
     "defaultRequire": 1
