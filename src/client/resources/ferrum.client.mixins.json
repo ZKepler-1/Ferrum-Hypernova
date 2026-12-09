@@ -6,7 +6,10 @@
   "client": [
     "MinecraftFrameMixin",
     "SectionCompilerTelemetryMixin",
+    "ChunkSectionInfoChunkRenderMixin",
     "DynamicGpuDataChunkRenderMixin",
+    "DynamicGpuDataStorageMappedChunkRenderMixin",
+    "DynamicGpuDataStorageNonMappedChunkRenderMixin",
     "CompiledSectionMeshChunkRenderMixin",
     "UberGpuBufferChunkRenderMixin",
     "SectionRenderDispatcherChunkRenderMixin",
