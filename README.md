@@ -8,34 +8,35 @@ Ferrum Hypernova is a greenfield, profile-driven optimization engine for **Minec
 
 *Medians across `n=5` clean unattended trials per configuration on Ryzen 5 5600G / GTX 1660 SUPER / 16 GiB RAM / Temurin JDK 25.0.5.1 LTS (`-Xms2G -Xmx3G -XX:+UseG1GC`). Full tables, ranges, and test conditions in [BENCHMARK_RESULTS.md](BENCHMARK_RESULTS.md).*
 
-| Scenario | Baseline | **Ferrum Hypernova (`0.1.0-alpha.1`)** | Delta vs Baseline |
+| Scenario (`n=5` medians) | Baseline | **Ferrum Hypernova (`0.1.0-alpha.1`)** | Delta vs Baseline |
 |---|---:|---:|---|
-| Client **Flight** Avg FPS (`n=5`) | `510.8` `[465.2..526.4]` | **`588.2`** `[572.1..600.2]` (`593.0` Java fb, `n=3`) | **+15.2%** *(zero range overlap)* |
-| Client **Flight** Median FPS (`n=5`) | `591.6` | **`725.6`** | **+22.7% (+134.0 FPS)** |
-| Client **Flight** 1% Low FPS (`n=5`) | `93.9` | **`104.6`** | **+11.4% (+10.7 FPS)** |
-| Client **Flight** P95 / P99 Frame (`n=5`) | `3.89 / 5.73 ms` | **`3.42 / 5.46 ms`** | **-12.1% / -4.7%** |
-| Client **Flight** Section Compile (`n=5`) | `2.57 ms` (`11,904`) | **`2.39 ms` (`12,018`)** | **-7.0% compile latency** |
-| Client **Flight** Allocation Rate (`n=5`) | `660.3 MiB/s` | **`413.7 MiB/s`** | **-37.3% (-246.6 MiB/s)** |
-| Client **Flight** GC Collections (`n=5`) | `22` (`375 ms`) | **`14` (`304 ms`)** | **-36.4% GCs (-18.9% pause)** |
-| Client **Sweep** Avg FPS (`n=5`) | `893.8` `[889.5..905.2]` | **`937.6`** `[906.4..941.7]` | **+4.9%** *(zero range overlap)* |
-| Client **Sweep** 1% Low / P99 (`n=5`) | `172.7 FPS` / `3.19 ms` | **`182.8 FPS` / `2.79 ms`** | **+5.8% / -12.5%** |
-| Client **Sweep** Allocation Rate (`n=5`) | `379.5 MiB/s` | **`182.1 MiB/s`** | **-52.0% (-197.4 MiB/s)** |
-| Client **Sweep** GC Collections (`n=5`) | `9` (`137 ms`) | **`6` (`111 ms`)** | **-33.3% GCs (-19.0% pause)** |
+| Client **Flight** Avg FPS | `510.8` `[465.2..526.4]` | **`658.6`** *(AVX2)* / **`678.7`** *(Java fb)* | **+28.9% to +32.9%** *(zero overlap)* |
+| Client **Flight** Median FPS | `591.6` | **`808.7`** *(AVX2)* / **`832.2`** *(Java fb)* | **+36.7% to +40.7%** |
+| Client **Flight** 1% / 0.1% Low FPS | `93.9` / `29.3` | **`115.3` / `31.0`** *(AVX2)* | **+22.8% / +5.8%** |
+| Client **Flight** P95 / P99 Frame | `3.89 / 5.73 ms` | **`2.88 / 4.82 ms`** *(AVX2)* · **`2.84 / 4.77 ms`** *(Java fb)* | **-26.0% to -27.0% / -15.9% to -16.8%** |
+| Client **Flight** MSPT / Sections | `8.91 ms` (`11,904`) | **`8.28 ms` (`12,102`)** | **-7.1% MSPT (+198 sections)** |
+| Client **Flight** Allocation / GC | `660.3 MiB/s` · `22 (375 ms)` | **`426.0 MiB/s` · `16 (311 ms)`** | **-35.5% alloc · -27.3% GCs** |
+| Client **Sweep** Avg FPS | `893.8` `[889.5..905.2]` | **`962.7`** `[944.9..971.0]` | **+7.7%** *(zero overlap)* |
+| Client **Sweep** 1% / 0.1% Low FPS | `172.7` / `50.3` | **`199.1` / `55.4`** | **+15.3% / +10.1%** |
+| Client **Sweep** P95 / P99 Frame | `2.10 / 3.19 ms` | **`1.73 / 2.68 ms`** | **-17.6% / -16.0%** |
+| Client **Sweep** Allocation / GC | `379.5 MiB/s` · `9 (137 ms)` | **`179.3 MiB/s` · `6 (109 ms)`** | **-52.8% alloc · -33.3% GCs** |
 | Client **GPU Buffer Resizes** (`2→4096`) | `25` per session | **`0`** | **-100%** |
-| Server **Shapes** (`120k×4`, `chk=895000`) | `208.43 ms` | **`32.89 ms`** (`ferrum_w5b_server`) | **6.34× faster (-84.2%)** |
-| Server **BiomeLocal** (`120k`, `chk=1640186`) | `20.50 ms` | **`8.29 ms`** | **2.47× faster (-59.6%)** |
-| Server **BiomeSweep** (`65k` unique, `chk=799536`) | `13.89 ms` | **`7.14 ms`** | **1.95× faster (-48.6%)** |
-| Server **Heap Allocation / Trial** (`n=5`) | `639 MiB` | **`293–303 MiB`** (`w5`/`w5b`) | **-52.6% to -54.1%** |
-| **Sodium 0.9.4 + Ferrum** Flight Alloc / Heap (`n=5`) | `627.3 MiB/s` / `1,497 MiB` *(Sodium only)* | **`485.5 MiB/s` / `1,149 MiB`** | **-22.6% alloc, -23.2% heap, 0 conflicts** |
-| **Full 7-Mod Stack + Ferrum** Flight Alloc / GC | `562.6 MiB/s` / `15 (268 ms)` *(6 mods, `n=3`)* | **`506.6 MiB/s` / `13 (242 ms)`** *(`n=5`)* | **-10.0% alloc, -2 GCs (-9.7% pause), 0 conflicts** |
-| **Multi-Dim Stress** (150 chunks, 16 TNT, 500 ent) | `1,197 MiB` alloc / `664 MiB` heap | **`967 MiB` alloc / `431 MiB` heap** | **-19.2% alloc, -35.1% heap, exact biome hash `996be3adb12f17ad`** |
+| **vs Sodium `0.9.4` Standalone** Flight | `549.8 FPS` · `627.3 MiB/s` | **`658.6 FPS` · `426.0 MiB/s`** | **+19.8% FPS · -32.1% alloc** |
+| **Sodium `0.9.4` + Ferrum** Flight | `549.8 FPS` · `627.3 MiB/s` | **`561.6 FPS`** (`Med 643.0`) · **`488.5 MiB/s`** | **+2.1% FPS (+5.4% Med) · -22.1% alloc** |
+| **Sodium `0.9.4` + Ferrum** Sweep | `877.1 FPS` · `292.8 MiB/s` | **`920.3 FPS`** (`1% 185.8`) · **`224.5 MiB/s`** | **+4.9% FPS (+6.6% 1%) · -23.3% alloc** |
+| **Full 7-Mod Stack + Ferrum** Flight | `542.0 FPS` (`Med 590.2`) · `556.9 MiB/s` · `15 GCs` | **`540.2 FPS` (`Med 600.3`)** *(Java fb)* · **`503.8 MiB/s` · `13 GCs`** | **+1.7% Med · -9.5% alloc · -13.3% GCs · 0 conflicts** |
+| Server **ChunkGen** (`n=5`) | `700.6 ms` | **`665.2 ms`** *(AVX2)* | **-5.1% faster** |
+| Server **Shapes** (`120k×4`, `chk=895000`) | `208.43 ms` | **`14.58 ms`** *(AVX2)* | **14.30× faster (-93.0%)** |
+| Server **BiomeLocal / BiomeSweep** | `20.50 / 13.89 ms` | **`8.30 / 7.16 ms`** | **2.47× / 1.94× faster** |
+| Server **Entity / Alloc per Trial** | `101.9 ms` · `639 MiB` | **`69.2 ms` · `250 MiB`** (`247` Java fb) | **1.47× Entity · -60.9% alloc** |
+| **Multi-Dim Stress** (150 chunks, 16 TNT, 500 ent) | `1,197 MiB` alloc · `664 MiB` heap | **`961 MiB` alloc · `406 MiB` heap** | **-19.7% alloc · -38.9% heap · exact hash `996be3adb12f17ad`** |
 
 ## Installation
 
 1. Install **Minecraft Java Edition `26.3`** with **Fabric Loader `0.20.1+`**, **Fabric API `0.168.0+26.3`**, and **Java 25+**.
 2. Drop `ferrum-hypernova-0.1.0-alpha.1.jar` into your `.minecraft/mods/` (or dedicated server `mods/`) folder.
-3. *(Optional, for Rust FFM AVX2 native noise acceleration)* Add JVM flag `--enable-native-access=ALL-UNNAMED` to your launcher arguments.
-   - Without this flag (or on Linux/macOS/ARM64 without a native binary), Ferrum automatically activates its **100% pure-Java fallback** with zero errors.
+3. *(Optional, for Rust FFM AVX2 native noise acceleration — best for dedicated servers, chunk pre-generation, and tightest 1% low variance)* Add JVM flag `--enable-native-access=ALL-UNNAMED` to your launcher arguments.
+   - Without this flag (or on Linux/macOS/ARM64, or with `-Dferrum.native=false`), Ferrum automatically runs its **100% pure-Java fallback** with zero errors (which also maximizes peak single-thread client FPS on 65W-class laptops/APUs by avoiding multi-core AVX2 boost-clock draw).
 4. Edit `config/ferrum-hypernova.properties` if you want to toggle any individual optimization. See [CONFIG.md](CONFIG.md).
 
 ## In-Game Commands

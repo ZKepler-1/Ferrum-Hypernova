@@ -19,7 +19,7 @@
 | **Adaptive Execution** (`dev.ferrum.adaptive`) | Contention-free (`ThreadLocal` counters) runtime selector between `JAVA_FAST` and `NATIVE_SIMD` across 3 work-unit buckets (`SMALL`, `MED`, `LARGE`), with warmup, outlier-clamped EMA, 8% hysteresis, 512-call cooldown, 2048-call periodic probing, and 12% regression rollback | `AdaptiveExecutionEngine` |
 | **Entropy Scheduler** (`dev.ferrum.scheduler`) | Bounded (`256`), priority-aware (`HIGH`/`NORMAL`/`LOW`) daemon executor with backpressure rejection, cancellation, and clean 2s shutdown | `EntropyScheduler` |
 | **Native Acceleration** (`dev.ferrum.nativebridge` + `native/`) | Optional Java 25 FFM bridge to `ferrum_bridge.dll` (ABI v2, SHA-256 cached extraction, runtime `avx2` detection, strict non-FMA IEEE-754 rounding, safepoint-safe off-heap thread-local scratch buffers capped at 128 KiB/thread) + full Java fallback | `NativeBridge`, `native/src/lib.rs` |
-| **Rendering Intelligence** (`dev.ferrum.client.render`, `dev.ferrum.client.mixin`) | MC 26.3 RenderPearl chunk draw-group extraction, direct-indexed `SectionDraw[3]`, GPU vertex/index slice cache with full invalidation (`close`, `addAllocation`, `freeAllocation`, global close epoch), pooled `ArrayList<IndexedDraw>`, immutable `ChunkSectionInfo`/`IndexedDraw` reuse, GPU buffer pre-sizing (`2→4096`, transforms `2→64`) | `LevelRendererChunkRenderMixin`, `SectionRenderDispatcherChunkRenderMixin`, `CompiledSectionMeshChunkRenderMixin`, `UberGpuBufferChunkRenderMixin`, `RenderSectionChunkRenderMixin`, `DynamicGpuDataChunkRenderMixin` |
+| **Rendering Intelligence** (`dev.ferrum.client.render`, `dev.ferrum.client.mixin`) | MC 26.3 RenderPearl unrolled 3-layer chunk draw-group extraction, single-per-frame epoch load, per-layer local-register MRU `(GpuBuffer → List<IndexedDraw>)` bypass, flattened inline `CompiledSectionMesh` fields with pre-shifted `baseVertex`/`firstIndex` (-228 B/mesh, lazy custom index slice cache), pooled `ArrayList<IndexedDraw>`, immutable `ChunkSectionInfo`/`IndexedDraw` reuse, GPU buffer pre-sizing (`2→4096`, transforms `2→64`) | `LevelRendererChunkRenderMixin`, `SectionRenderDispatcherChunkRenderMixin`, `CompiledSectionMeshChunkRenderMixin`, `UberGpuBufferChunkRenderMixin`, `RenderSectionChunkRenderMixin`, `DynamicGpuDataChunkRenderMixin` |
 | **Benchmarking & Stress** (`dev.ferrum.benchmark`, `dev.ferrum.client.benchmark`) | Deterministic multi-trial server suite (warmup + checksums + alloc/GC + CSV/JSON), multi-dimension stress & reload suite (`Overworld`/`Nether`/`End`, cascading updates + TNT, 500 entities), and automated client `sweep`/`flight` runner with AFK-throttle suppression | `ServerBenchmarkSuite`, `ServerStressSuite`, `ClientBenchmarkRunner` |
 
 ## Class-Load-Time Mixin Gating Map
@@ -32,8 +32,12 @@
 | `ClimateRTreeBiomeMixin` | Common | `Climate$RTree` | `passthrough`, `lithium`, or `!opt.biome` |
 | `DataLayerStorageMapLightMixin` | Common | `DataLayerStorageMap` | `passthrough`, `scalablelux`/`starlight`, or `!opt.chunkLight` |
 | `PalettedContainerMemoryMixin` | Common | `PalettedContainer` | `passthrough`, `ferritecore`, or `!opt.memory` |
+| `PalettedContainerLookupMixin` | Common | `PalettedContainer` | `passthrough`, `lithium`, `ferritecore`, or `!opt.memory` |
 | `PerlinNoiseWorldgenMixin` | Common | `PerlinNoise` | `passthrough` or `!opt.worldgenNoise` |
 | `NoiseStackPerlinWorldgenMixin` | Common | `NoiseStack$Perlin` | `passthrough` or `!opt.worldgenNoise` |
+| `SmearedPerlinNoiseWorldgenMixin` | Common | `SmearedPerlinNoise` | `passthrough` or `!opt.worldgenNoise` |
+| `LazyYConditionWorldgenMixin` | Common | `MaterialRuleContext$LazyYCondition` | `passthrough` or `!opt.worldgenNoise` |
+| `LazyXZConditionWorldgenMixin` | Common | `MaterialRuleContext$LazyXZCondition` | `passthrough` or `!opt.worldgenNoise` |
 | `SamplerContextWorldgenMixin` | Common | `SamplerContext` | `passthrough` or `!opt.worldgenNoise` |
 | `NoiseChunkWorldgenMixin` | Common | `NoiseChunk` | `passthrough` or `!opt.worldgenNoise` |
 | `ChunkGeneratorWorldgenMixin` | Common | `ChunkGenerator` | `passthrough` or `!opt.worldgenNoise` |
