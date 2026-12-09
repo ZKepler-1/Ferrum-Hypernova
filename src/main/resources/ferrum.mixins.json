@@ -20,7 +20,10 @@
     "MaterialSystemWorldgenMixin",
     "AquiferWorldgenMixin",
     "ChunkGeneratorWorldgenMixin",
-    "RandomStateWorldgenMixin"
+    "RandomStateWorldgenMixin",
+    "SmearedPerlinNoiseWorldgenMixin",
+    "LazyYConditionWorldgenMixin",
+    "LazyXZConditionWorldgenMixin"
   ],
   "injectors": {
     "defaultRequire": 1

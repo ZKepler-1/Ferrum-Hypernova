@@ -27,3 +27,6 @@ accessible field net/minecraft/world/level/levelgen/XoroshiroRandomSource$Xorosh
 accessible field net/minecraft/world/level/levelgen/XoroshiroRandomSource randomNumberGenerator Lnet/minecraft/world/level/levelgen/Xoroshiro128PlusPlus;
 accessible field net/minecraft/world/level/levelgen/Xoroshiro128PlusPlus seedLo J
 accessible field net/minecraft/world/level/levelgen/Xoroshiro128PlusPlus seedHi J
+accessible field net/minecraft/world/level/levelgen/synth/SmearedPerlinNoise fudgeYScale D
+accessible field net/minecraft/world/level/levelgen/material/MaterialRuleContext lastUpdateY J
+accessible field net/minecraft/world/level/levelgen/material/MaterialRuleContext lastUpdateXZ J

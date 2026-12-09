@@ -11,7 +11,7 @@ import java.lang.foreign.ValueLayout;
 /**
  * 0-ULP bit-exact 3D Perlin & multi-octave NoiseStack volume engine.
  * Dispatches dynamically via AdaptiveExecutionEngine between:
- *  - Rust FFM AVX2 SIMD kernel (single critical zero-copy downcall for all octaves)
+ *  - Rust FFM AVX2 SIMD kernel (single safepoint-safe off-heap scratch downcall for all octaves)
  *  - Precomputed-axis inline-gradient Java fast path (zero Gradient record dispatch)
  */
 public final class PerlinNoiseEngine {
@@ -264,6 +264,62 @@ public final class PerlinNoiseEngine {
             yfArr[y] = yf;
             syArr[y] = smoothstep(yf);
         }
+        addPreparedVolumeJavaFast(scratch, perms, offsetX, offsetZ, out, minX, minZ, stepX, stepZ, sizeX, sizeY, sizeZ, xzScale, amplitude);
+    }
+
+    /**
+     * Exact 0-ULP smeared 3D Perlin volume evaluation matching {@code SmearedPerlinNoise#addToVolume}.
+     * Precomputes {@code computeFudgeY} (including its double division) once per Y slice instead of
+     * repeating it {@code sizeX * sizeZ} times inside the inner loop, and removes {@code Gradient}
+     * record indirection.
+     */
+    public static void addSmearedVolumeJavaFast(
+            byte[] perms,
+            double offsetX, double offsetY, double offsetZ,
+            double fudgeYScale,
+            float[] out,
+            int minX, int minY, int minZ,
+            int stepX, int stepY, int stepZ,
+            int sizeX, int sizeY, int sizeZ,
+            double xzScale, double yScale, float amplitude
+    ) {
+        if (sizeX <= 0 || sizeY <= 0 || sizeZ <= 0) {
+            return;
+        }
+        AxisScratch scratch = AXIS_SCRATCH.get();
+        scratch.ensureY(sizeY);
+        scratch.ensureX(sizeX);
+
+        int[] yiArr = scratch.yi;
+        float[] yfArr = scratch.yf;
+        float[] syArr = scratch.sy;
+        for (int y = 0; y < sizeY; y++) {
+            double scaledY = (double) (minY + y * stepY) * yScale;
+            double py = wrap(scaledY) + offsetY;
+            int yi = floor(py);
+            double yfD = py - (double) yi;
+            double clamped = (scaledY >= 0.0 && scaledY < yfD) ? scaledY : yfD;
+            double fudge = (double) floor(clamped / fudgeYScale + 1.0000000116860974E-7) * fudgeYScale;
+            yiArr[y] = yi;
+            yfArr[y] = (float) (yfD - fudge);
+            syArr[y] = smoothstep((float) yfD);
+        }
+        addPreparedVolumeJavaFast(scratch, perms, offsetX, offsetZ, out, minX, minZ, stepX, stepZ, sizeX, sizeY, sizeZ, xzScale, amplitude);
+    }
+
+    private static void addPreparedVolumeJavaFast(
+            AxisScratch scratch,
+            byte[] perms,
+            double offsetX, double offsetZ,
+            float[] out,
+            int minX, int minZ,
+            int stepX, int stepZ,
+            int sizeX, int sizeY, int sizeZ,
+            double xzScale, float amplitude
+    ) {
+        int[] yiArr = scratch.yi;
+        float[] yfArr = scratch.yf;
+        float[] syArr = scratch.sy;
 
         int[] px0Arr = scratch.px0;
         int[] px1Arr = scratch.px1;
@@ -394,6 +450,62 @@ public final class PerlinNoiseEngine {
 
         float sx = smoothstep(xf);
         float sy = smoothstep(yf);
+        float sz = smoothstep(zf);
+
+        float x00 = v000 + sx * (v100 - v000);
+        float x10 = v010 + sx * (v110 - v010);
+        float y0 = x00 + sy * (x10 - x00);
+
+        float x01 = v001 + sx * (v101 - v001);
+        float x11 = v011 + sx * (v111 - v011);
+        float y1 = x01 + sy * (x11 - x01);
+        return y0 + sz * (y1 - y0);
+    }
+
+    /**
+     * Exact 0-ULP scalar smeared 3D Perlin point evaluation matching {@code SmearedPerlinNoise#get}.
+     */
+    public static float sampleSmearedPointFast(
+            byte[] perms,
+            double offsetX, double offsetY, double offsetZ,
+            double fudgeYScale,
+            double x, double y, double z
+    ) {
+        double px = wrap(x) + offsetX;
+        double py = wrap(y) + offsetY;
+        double pz = wrap(z) + offsetZ;
+        int xi = floor(px);
+        int yi = floor(py);
+        int zi = floor(pz);
+        float xf = (float) (px - (double) xi);
+        double yfD = py - (double) yi;
+        float zf = (float) (pz - (double) zi);
+        double clamped = (y >= 0.0 && y < yfD) ? y : yfD;
+        double fudge = (double) floor(clamped / fudgeYScale + 1.0000000116860974E-7) * fudgeYScale;
+        float yf = (float) (yfD - fudge);
+
+        int p0 = perms[xi & 255] & 255;
+        int p1 = perms[(xi + 1) & 255] & 255;
+        int p00 = perms[(p0 + yi) & 255] & 255;
+        int p01 = perms[(p0 + yi + 1) & 255] & 255;
+        int p10 = perms[(p1 + yi) & 255] & 255;
+        int p11 = perms[(p1 + yi + 1) & 255] & 255;
+
+        float xf1 = xf - 1.0f;
+        float yf1 = yf - 1.0f;
+        float zf1 = zf - 1.0f;
+
+        float v000 = gradDot(perms[(p00 + zi) & 255] & 15, xf, yf, zf);
+        float v100 = gradDot(perms[(p10 + zi) & 255] & 15, xf1, yf, zf);
+        float v010 = gradDot(perms[(p01 + zi) & 255] & 15, xf, yf1, zf);
+        float v110 = gradDot(perms[(p11 + zi) & 255] & 15, xf1, yf1, zf);
+        float v001 = gradDot(perms[(p00 + zi + 1) & 255] & 15, xf, yf, zf1);
+        float v101 = gradDot(perms[(p10 + zi + 1) & 255] & 15, xf1, yf, zf1);
+        float v011 = gradDot(perms[(p01 + zi + 1) & 255] & 15, xf, yf1, zf1);
+        float v111 = gradDot(perms[(p11 + zi + 1) & 255] & 15, xf1, yf1, zf1);
+
+        float sx = smoothstep(xf);
+        float sy = smoothstep((float) yfD);
         float sz = smoothstep(zf);
 
         float x00 = v000 + sx * (v100 - v000);
