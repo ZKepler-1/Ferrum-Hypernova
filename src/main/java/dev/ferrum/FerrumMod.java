@@ -10,6 +10,7 @@ import dev.ferrum.compatibility.CompatibilityLedger;
 import dev.ferrum.core.FerrumKernel;
 import dev.ferrum.core.ModuleRegistry;
 import dev.ferrum.profiler.PulseEngine;
+import dev.ferrum.worldgen.MaterialDensityBufferPool;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents;
@@ -55,7 +56,10 @@ public final class FerrumMod implements ModInitializer {
             }
         });
         ServerChunkEvents.CHUNK_UNLOAD.register((world, chunk) -> BiomeQueryCache.bumpEpoch());
-        ServerLifecycleEvents.SERVER_STOPPED.register(server -> BiomeQueryCache.clearAll());
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+            BiomeQueryCache.clearAll();
+            MaterialDensityBufferPool.clearAll();
+        });
     }
 
     private static void registerAutoServerBench() {

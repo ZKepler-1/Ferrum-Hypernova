@@ -12,6 +12,7 @@ import dev.ferrum.nativebridge.NativeBridge;
 import dev.ferrum.profiler.PulseEngine;
 import dev.ferrum.scheduler.EntropyScheduler;
 import dev.ferrum.worldgen.DensityPoolBudget;
+import dev.ferrum.worldgen.MaterialDensityBufferPool;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -71,6 +72,7 @@ public final class FerrumKernel {
         BiomeQueryCache.configureTableSize(cacheBudget.biomeTableSize());
         ShapeQueryCache.configureTableSize(cacheBudget.shapeTableSize());
         DensityPoolBudget.configure(cacheBudget.densityPoolMaxBuffers(), cacheBudget.densityPoolRetentionTicks());
+        MaterialDensityBufferPool.configureFromBudgetMiB(config.cacheMemoryBudgetMiB());
         NativeBridge.configureScratchCapBytes(cacheBudget.nativeScratchMaxBytes());
     }
 
