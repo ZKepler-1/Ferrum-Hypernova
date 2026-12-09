@@ -35,6 +35,7 @@ final class XoroshiroFastMathDifferentialTest {
     }
 
     @Test
+    @SuppressWarnings("deprecation")
     void zeroSeedFallbackMatchesVanillaBitExact() {
         int x = 1337, y = -42, z = -9001;
         long collidingLo = Mth.getSeed(x, y, z);

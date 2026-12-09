@@ -18,7 +18,9 @@
     "XoroshiroRandomSourceWorldgenMixin",
     "VerticalGradientConditionWorldgenMixin",
     "MaterialSystemWorldgenMixin",
-    "AquiferWorldgenMixin"
+    "AquiferWorldgenMixin",
+    "ChunkGeneratorWorldgenMixin",
+    "RandomStateWorldgenMixin"
   ],
   "injectors": {
     "defaultRequire": 1

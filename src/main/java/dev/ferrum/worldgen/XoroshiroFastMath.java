@@ -17,6 +17,7 @@ public final class XoroshiroFastMath {
 
     private XoroshiroFastMath() {}
 
+    @SuppressWarnings("deprecation") // Vanilla XoroshiroPositionalRandomFactory.at(int,int,int) uses Mth.getSeed
     public static long firstNextLong(long factorySeedLo, long factorySeedHi, int x, int y, int z) {
         long lo = Mth.getSeed(x, y, z) ^ factorySeedLo;
         long hi = factorySeedHi;
@@ -40,6 +41,7 @@ public final class XoroshiroFastMath {
      * a new {@link XoroshiroRandomSource} or {@link Xoroshiro128PlusPlus}. Callers must not invoke
      * {@code nextGaussian()} on the re-seeded scratch instance without resetting Gaussian state.
      */
+    @SuppressWarnings("deprecation") // Vanilla XoroshiroPositionalRandomFactory.at(int,int,int) uses Mth.getSeed
     public static void reseedPositional(XoroshiroRandomSource rng, long factorySeedLo, long factorySeedHi, int x, int y, int z) {
         long lo = Mth.getSeed(x, y, z) ^ factorySeedLo;
         long hi = factorySeedHi;
