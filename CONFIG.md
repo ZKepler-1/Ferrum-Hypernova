@@ -40,7 +40,7 @@ memory.cacheBudgetMiB=8
 | `opt.biome` | boolean | `true` | `-Dferrum.opt.biome` | Enables leak-free two-tier (block + quart) `BiomeManager` cache, bit-exact `getFiddle`, and zero-alloc `Climate.RTree` scratch buffer. Auto-disabled when **Lithium** is present. |
 | `opt.chunkLight` | boolean | `true` | `-Dferrum.opt.chunkLight` | Enables L0 MRU + L1 8-slot direct-mapped `DataLayerStorageMap` cache. Auto-disabled when **ScalableLux** or **Starlight** is present. |
 | `opt.memory` | boolean | `true` | `-Dferrum.opt.memory` | Enables thread-local scratch unpack buffers and lazy first-seen remap tables in `PalettedContainer#reencodeContents`. Auto-disabled when **FerriteCore** is present. |
-| `opt.worldgenNoise` | boolean | `true` | `-Dferrum.opt.worldgenNoise` | Enables 0-ULP bit-exact `PerlinNoise` and multi-octave `NoiseStack$Perlin` batch volume acceleration (Rust AVX2 + Java fast-path). |
+| `opt.worldgenNoise` | boolean | `true` | `-Dferrum.opt.worldgenNoise` | Enables 0-ULP bit-exact `PerlinNoise`/`NoiseStack$Perlin` batch volume acceleration (Rust AVX2 + Java fast-path), `SamplerContext`/`NoiseChunk`/`ChunkGenerator.doCreateBiomes` `ScopedDensityBuffer` pool recycling, 100-tick pool retention, lazy `MarsagliaPolarGaussian`, zero-alloc positional `XoroshiroRandomSource` fast paths (`VerticalGradientCondition`, `MaterialSystem`, `Aquifer`), and `Aquifer` `MutableDouble` reuse. |
 | `scheduler.maxThreads` | int (`0..16`) | `0` | — | Worker cap for `EntropyScheduler` (`0` = auto: `min(4, max(2, cores / 4))`). |
 | `memory.cacheBudgetMiB` | int (`1..64`) | `8` | — | Soft cache memory budget setting. |
 
@@ -48,5 +48,6 @@ memory.cacheBudgetMiB=8
 - `-Dferrum.passthrough=true` / `FERRUM_PASSTHROUGH=true`: Suppresses all optimization mixins and native execution while keeping only telemetry + benchmark hooks active for clean A/B comparisons.
 - `-Dferrum.autoServerBench=<label>` / `FERRUM_AUTO_SERVER_BENCH`: Runs deterministic server benchmark automatically on `SERVER_STARTED`, writes CSV/JSON to `reports/`, and halts cleanly.
 - `-Dferrum.autoServerBenchTrials=<n>` / `FERRUM_AUTO_SERVER_BENCH_TRIALS`: Number of measured trials after 2 warmups (default `5`).
+- `-Dferrum.autoStress=<label>` / `FERRUM_AUTO_STRESS`: Runs the multi-dimension stress & persistence suite (`100` Overworld + `25` Nether + `25` End chunks, cross-dimension biome cache isolation, `2,048` cascading block updates + `16` TNT explosions, `500` entities × `40` ticks, and 3-dimension sentinel save/reload check when label ends with `_reload`), writes JSON to `reports/`, and halts cleanly.
 - `-Dferrum.autoClientBench=<label>` / `FERRUM_AUTO_CLIENT_BENCH`: Opens `ferrum_bench`, signals `FramerateLimitTracker.onInputReceived()` to avoid AFK throttling, runs scripted scenario, exports JSON + per-frame CSV, and exits.
 - `-Dferrum.benchScenario=sweep|flight` (default `sweep`), `-Dferrum.benchWarmupSec=10`, `-Dferrum.benchMeasureSec=25`, `-Dferrum.benchWorld=ferrum_bench`.

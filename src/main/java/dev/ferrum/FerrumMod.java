@@ -4,6 +4,7 @@ import com.mojang.brigadier.Command;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import dev.ferrum.benchmark.ServerBenchmarkSuite;
+import dev.ferrum.benchmark.ServerStressSuite;
 import dev.ferrum.cache.BiomeQueryCache;
 import dev.ferrum.compatibility.CompatibilityLedger;
 import dev.ferrum.core.FerrumKernel;
@@ -44,6 +45,7 @@ public final class FerrumMod implements ModInitializer {
         registerCacheInvalidationHooks();
         registerCommands();
         registerAutoServerBench();
+        registerAutoStressSuite();
     }
 
     private static void registerCacheInvalidationHooks() {
@@ -85,6 +87,37 @@ public final class FerrumMod implements ModInitializer {
                     }
                 } catch (Throwable t) {
                     LOGGER.error("[Ferrum/Bench] Automated server benchmark failed", t);
+                } finally {
+                    server.halt(false);
+                }
+            });
+        });
+    }
+
+    private static void registerAutoStressSuite() {
+        String label = System.getProperty(
+                "ferrum.autoStress",
+                System.getenv().getOrDefault("FERRUM_AUTO_STRESS", "")
+        ).trim();
+        if (label.isEmpty()) {
+            return;
+        }
+        ServerLifecycleEvents.SERVER_STARTED.register(server -> {
+            if (!server.isDedicatedServer()) {
+                return;
+            }
+            server.execute(() -> {
+                try {
+                    Path reportsDir = FabricLoader.getInstance().getGameDir().resolve("reports");
+                    ServerStressSuite.StressReport report = ServerStressSuite.run(server, reportsDir, label);
+                    LOGGER.info("{}", report.formatSummary());
+                    FerrumKernel k = FerrumKernel.getOrNull();
+                    if (k != null && !k.isPassthrough()) {
+                        LOGGER.info("[Ferrum/Adaptive] Stress summary: {}", k.adaptive().summary());
+                    }
+                } catch (Throwable t) {
+                    LOGGER.error("[Ferrum/Stress] Stress suite failed", t);
+                    throw (t instanceof RuntimeException re) ? re : new RuntimeException(t);
                 } finally {
                     server.halt(false);
                 }

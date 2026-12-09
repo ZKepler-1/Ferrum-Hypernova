@@ -1,11 +1,12 @@
 param([string]$ReportsDir = "")
+[System.Threading.Thread]::CurrentThread.CurrentCulture = [System.Globalization.CultureInfo]::InvariantCulture
 $root = Split-Path -Parent $PSScriptRoot
 if (-not $ReportsDir) { $ReportsDir = "$root\run\reports" }
 
 function Get-Median([double[]]$vals) {
     if (-not $vals -or $vals.Count -eq 0) { return 0.0 }
-    $s = $vals | Sort-Object
-    $m = [int]($s.Count / 2)
+    $s = @($vals | Sort-Object)
+    $m = [int][Math]::Floor($s.Count / 2.0)
     if ($s.Count % 2 -eq 1) { return $s[$m] }
     return 0.5 * ($s[$m - 1] + $s[$m])
 }

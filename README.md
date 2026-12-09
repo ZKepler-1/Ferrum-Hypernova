@@ -8,22 +8,27 @@ Ferrum Hypernova is a greenfield, profile-driven optimization engine for **Minec
 
 *Medians across `n=5` clean unattended trials per configuration on Ryzen 5 5600G / GTX 1660 SUPER / 16 GiB RAM / Temurin JDK 25.0.5.1 LTS (`-Xms2G -Xmx3G -XX:+UseG1GC`). Full tables, ranges, and test conditions in [BENCHMARK_RESULTS.md](BENCHMARK_RESULTS.md).*
 
-| Scenario | Vanilla `26.3` | **Ferrum Hypernova** | Delta vs Vanilla |
+| Scenario | Baseline | **Ferrum Hypernova (`0.1.0-alpha.1`)** | Delta vs Baseline |
 |---|---:|---:|---|
-| Client **Flight** Avg FPS (`n=5`) | `510.8` `[465.2..526.4]` | **`593.4`** *(critical FFM)* / **`573.9`** *(safepoint-safe FFM)* | **+12.4% to +16.2%** *(zero range overlap)* |
-| Client **Flight** Median FPS (`n=5`) | `591.6` | **`721.4`** / **`698.3`** | **+18.0% to +21.9%** |
-| Client **Flight** Allocation Rate (`n=5`) | `660.3 MiB/s` | **`474.2 MiB/s`** | **-28.2% (-186.1 MiB/s)** |
-| Client **Flight** GC Collections (`n=5`) | `22` (`375 ms`) | **`16` (`321 ms`)** | **-27.3% GCs (-14.4% pause)** |
-| Client **Sweep** Avg FPS (`n=5`) | `893.8` `[889.5..905.2]` | **`936.5`** `[929.3..938.9]` | **+4.8%** *(zero range overlap)* |
-| Client **Sweep** Allocation Rate (`n=5`) | `379.5 MiB/s` | **`205.4 MiB/s`** | **-45.9% (-174.1 MiB/s)** |
-| Client **Sweep** Heap Used (`n=5`) | `1,253 MiB` | **`833 MiB`** | **-33.5% (-420 MiB)** |
+| Client **Flight** Avg FPS (`n=5`) | `510.8` `[465.2..526.4]` | **`588.2`** `[572.1..600.2]` (`593.0` Java fb, `n=3`) | **+15.2%** *(zero range overlap)* |
+| Client **Flight** Median FPS (`n=5`) | `591.6` | **`725.6`** | **+22.7% (+134.0 FPS)** |
+| Client **Flight** 1% Low FPS (`n=5`) | `93.9` | **`104.6`** | **+11.4% (+10.7 FPS)** |
+| Client **Flight** P95 / P99 Frame (`n=5`) | `3.89 / 5.73 ms` | **`3.42 / 5.46 ms`** | **-12.1% / -4.7%** |
+| Client **Flight** Section Compile (`n=5`) | `2.57 ms` (`11,904`) | **`2.39 ms` (`12,018`)** | **-7.0% compile latency** |
+| Client **Flight** Allocation Rate (`n=5`) | `660.3 MiB/s` | **`413.7 MiB/s`** | **-37.3% (-246.6 MiB/s)** |
+| Client **Flight** GC Collections (`n=5`) | `22` (`375 ms`) | **`14` (`304 ms`)** | **-36.4% GCs (-18.9% pause)** |
+| Client **Sweep** Avg FPS (`n=5`) | `893.8` `[889.5..905.2]` | **`937.6`** `[906.4..941.7]` | **+4.9%** *(zero range overlap)* |
+| Client **Sweep** 1% Low / P99 (`n=5`) | `172.7 FPS` / `3.19 ms` | **`182.8 FPS` / `2.79 ms`** | **+5.8% / -12.5%** |
+| Client **Sweep** Allocation Rate (`n=5`) | `379.5 MiB/s` | **`182.1 MiB/s`** | **-52.0% (-197.4 MiB/s)** |
+| Client **Sweep** GC Collections (`n=5`) | `9` (`137 ms`) | **`6` (`111 ms`)** | **-33.3% GCs (-19.0% pause)** |
 | Client **GPU Buffer Resizes** (`2→4096`) | `25` per session | **`0`** | **-100%** |
-| Server **Shapes** (`120k×4`, exact `chk=895000`) | `208.43 ms` | **`35.21 ms`** (`29.59 ms` Java fb) | **5.92× faster (-83.1%)** |
-| Server **BiomeLocal** (`120k`, exact `chk=1640186`) | `20.50 ms` | **`8.11 ms`** | **2.53× faster (-60.4%)** |
-| Server **BiomeSweep** (`65k` unique coords, exact `chk=799536`) | `13.89 ms` | **`7.00 ms`** | **1.98× faster (-49.6%)** |
-| Server **Heap Allocation / Trial** (`n=5`) | `639 MiB` | **`339 MiB`** (`367 MiB` safepoint-safe) | **-42.6% to -46.9%** |
-| **Sodium 0.9.4 + Ferrum** Flight Alloc (`n=5`) | `627.3 MiB/s` *(Sodium only)* | **`534.7 MiB/s`** | **-14.8% (-92.6 MiB/s), 0 conflicts** |
-| **Full 7-Mod Stack + Ferrum** Flight (`n=3`) | `559.4 FPS` *(6 mods)* | **`562.7 FPS`** *(0.1% low `34.3` vs `33.0`)* | **+0.6%, 15 vs 15 GCs, 0 conflicts** |
+| Server **Shapes** (`120k×4`, `chk=895000`) | `208.43 ms` | **`32.89 ms`** (`ferrum_w5b_server`) | **6.34× faster (-84.2%)** |
+| Server **BiomeLocal** (`120k`, `chk=1640186`) | `20.50 ms` | **`8.29 ms`** | **2.47× faster (-59.6%)** |
+| Server **BiomeSweep** (`65k` unique, `chk=799536`) | `13.89 ms` | **`7.14 ms`** | **1.95× faster (-48.6%)** |
+| Server **Heap Allocation / Trial** (`n=5`) | `639 MiB` | **`293–303 MiB`** (`w5`/`w5b`) | **-52.6% to -54.1%** |
+| **Sodium 0.9.4 + Ferrum** Flight Alloc / Heap (`n=5`) | `627.3 MiB/s` / `1,497 MiB` *(Sodium only)* | **`485.5 MiB/s` / `1,149 MiB`** | **-22.6% alloc, -23.2% heap, 0 conflicts** |
+| **Full 7-Mod Stack + Ferrum** Flight Alloc / GC | `562.6 MiB/s` / `15 (268 ms)` *(6 mods, `n=3`)* | **`506.6 MiB/s` / `13 (242 ms)`** *(`n=5`)* | **-10.0% alloc, -2 GCs (-9.7% pause), 0 conflicts** |
+| **Multi-Dim Stress** (150 chunks, 16 TNT, 500 ent) | `1,197 MiB` alloc / `664 MiB` heap | **`967 MiB` alloc / `431 MiB` heap** | **-19.2% alloc, -35.1% heap, exact biome hash `996be3adb12f17ad`** |
 
 ## Installation
 

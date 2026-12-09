@@ -57,6 +57,7 @@ if (Test-Path "$root\run\reports") {
     $summary = & (Join-Path $PSScriptRoot "summarize-reports.ps1") | Out-String
     [System.IO.File]::WriteAllText("$stage\reports\benchmark-summary.txt", $summary, [System.Text.UTF8Encoding]::new($false))
     Get-ChildItem "$root\run\reports" -Filter "*_bench_*.json" | Copy-Item -Destination "$stage\reports\" -Force
+    Get-ChildItem "$root\run\reports" -Filter "stress_*.json" | Copy-Item -Destination "$stage\reports\" -Force
 }
 
 Write-Host "=== [4/4] Generating SHA256SUMS.txt ==="
