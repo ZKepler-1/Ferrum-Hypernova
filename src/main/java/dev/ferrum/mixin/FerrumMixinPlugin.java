@@ -67,6 +67,10 @@ public final class FerrumMixinPlugin implements IMixinConfigPlugin {
             LOGGER.info("[Ferrum] Skipping {} (ferritecore={}, enabled={})", mixinClassName, ferriteLoaded, config.memoryOptimizationEnabled());
             return false;
         }
+        if (mixinClassName.contains("PalettedContainerLookup") && (lithiumLoaded || ferriteLoaded || !config.memoryOptimizationEnabled())) {
+            LOGGER.info("[Ferrum] Skipping {} (lithium={}, ferritecore={}, enabled={})", mixinClassName, lithiumLoaded, ferriteLoaded, config.memoryOptimizationEnabled());
+            return false;
+        }
         if (mixinClassName.contains("Worldgen") && !config.worldgenNoiseOptimizationEnabled()) {
             LOGGER.info("[Ferrum] Skipping {} (enabled=false)", mixinClassName);
             return false;

@@ -10,6 +10,7 @@
     "ClimateRTreeBiomeMixin",
     "DataLayerStorageMapLightMixin",
     "PalettedContainerMemoryMixin",
+    "PalettedContainerLookupMixin",
     "PerlinNoiseWorldgenMixin",
     "NoiseStackPerlinWorldgenMixin",
     "SamplerContextWorldgenMixin",
