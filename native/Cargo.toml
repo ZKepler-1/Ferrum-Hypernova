@@ -1,9 +1,9 @@
 [package]
 name = "ferrum_bridge"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "MIT"
-description = "Ferrum Hypernova native SIMD acceleration library (ABI v2, Java 25 FFM)"
+description = "Ferrum Hypernova native SIMD acceleration library (ABI v3, Java 25 FFM)"
 
 [lib]
 name = "ferrum_bridge"

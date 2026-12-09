@@ -39,7 +39,7 @@ public abstract class SmearedPerlinNoiseWorldgenMixin extends PerlinNoise {
             double yScale,
             float amplitude
     ) {
-        PerlinNoiseEngine.addSmearedVolumeJavaFast(
+        PerlinNoiseEngine.addSmearedVolume(
                 this.perms,
                 this.offsetX, this.offsetY, this.offsetZ,
                 this.fudgeYScale,

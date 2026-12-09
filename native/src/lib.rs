@@ -1,12 +1,13 @@
-//! Ferrum Hypernova Native Acceleration Library (ABI v2)
+//! Ferrum Hypernova Native Acceleration Library (ABI v3)
 //!
-//! Provides 0-ULP bit-exact IEEE-754 binary32 Perlin and multi-octave NoiseStack
-//! volume evaluation with runtime x86_64 AVX2 dispatch (no FMA contraction so rounding
-//! matches JVM scalar float arithmetic bit-for-bit) and portable scalar fallback.
+//! Provides 0-ULP bit-exact IEEE-754 binary32 Perlin, multi-octave NoiseStack, and
+//! SmearedPerlin volume evaluation with runtime x86_64 AVX2 (8-wide + 4-wide tail,
+//! strict mul+add without FMA contraction so rounding matches JVM scalar float arithmetic
+//! bit-for-bit) and portable scalar fallback.
 
 use std::slice;
 
-pub const ABI_VERSION: u32 = 2;
+pub const ABI_VERSION: u32 = 3;
 
 // Exact Mojang GradientNoise::GRADIENT table (16 entries).
 const GRAD_X: [f32; 16] = [
@@ -22,6 +23,8 @@ const GRAD_Z: [f32; 16] = [
 const ROUND_OFF: f64 = 33_554_432.0; // 1 << 25
 // Exact Math.nextDown(16_777_216.0d)
 const HALF_ROUND_OFF: f64 = f64::from_bits(0x416f_ffff_ffff_ffff);
+// Exact (double) 1.0E-7f used by vanilla SmearedPerlinNoise#computeFudgeY
+const SMEAR_EPSILON: f64 = 1.0000000116860974e-7;
 
 #[inline(always)]
 fn wrap(v: f64) -> f64 {
@@ -87,57 +90,70 @@ fn grad_dot_xz(g: usize, dx: f32, dz: f32) -> f32 {
     GRAD_X[g] * dx + GRAD_Z[g] * dz
 }
 
-/// Core scalar 0-ULP bit-exact implementation of Minecraft 26.3 PerlinNoise::addToVolume.
-pub fn perlin_add_volume_scalar(
+#[inline]
+fn fill_y_axis(
+    yi_arr: &mut [i32],
+    yf_arr: &mut [f32],
+    sy_arr: &mut [f32],
+    offset_y: f64,
+    fudge_y_scale: Option<f64>,
+    min_y: i32,
+    step_y: i32,
+    y_scale: f64,
+) {
+    let size_y = yi_arr.len();
+    match fudge_y_scale {
+        None => {
+            for y in 0..size_y {
+                let by = min_y.wrapping_add((y as i32).wrapping_mul(step_y));
+                let py = wrap((by as f64) * y_scale) + offset_y;
+                let yi = mth_floor(py);
+                let yf = (py - (yi as f64)) as f32;
+                yi_arr[y] = yi;
+                yf_arr[y] = yf;
+                sy_arr[y] = smoothstep(yf);
+            }
+        }
+        Some(fudge_scale) => {
+            for y in 0..size_y {
+                let by = min_y.wrapping_add((y as i32).wrapping_mul(step_y));
+                let scaled_y = (by as f64) * y_scale;
+                let py = wrap(scaled_y) + offset_y;
+                let yi = mth_floor(py);
+                let yf_d = py - (yi as f64);
+                let clamped = if scaled_y >= 0.0 && scaled_y < yf_d {
+                    scaled_y
+                } else {
+                    yf_d
+                };
+                let fudge = (mth_floor(clamped / fudge_scale + SMEAR_EPSILON) as f64) * fudge_scale;
+                yi_arr[y] = yi;
+                yf_arr[y] = (yf_d - fudge) as f32;
+                sy_arr[y] = smoothstep(yf_d as f32);
+            }
+        }
+    }
+}
+
+/// Core scalar 0-ULP evaluation over precomputed Y-axis arrays.
+fn eval_prepared_scalar(
     out: &mut [f32],
     perms: &[u8; 256],
+    yi_arr: &[i32],
+    yf_arr: &[f32],
+    sy_arr: &[f32],
     offset_x: f64,
-    offset_y: f64,
     offset_z: f64,
     min_x: i32,
-    min_y: i32,
     min_z: i32,
     step_x: i32,
-    step_y: i32,
     step_z: i32,
     size_x: usize,
-    size_y: usize,
     size_z: usize,
     xz_scale: f64,
-    y_scale: f64,
     amplitude: f32,
 ) {
-    if size_x == 0 || size_y == 0 || size_z == 0 {
-        return;
-    }
-
-    // Precompute Y axis (reused size_z * size_x times)
-    let mut yi_stack = [0i32; 512];
-    let mut yf_stack = [0f32; 512];
-    let mut sy_stack = [0f32; 512];
-    let mut yi_heap;
-    let mut yf_heap;
-    let mut sy_heap;
-    let (yi_arr, yf_arr, sy_arr): (&mut [i32], &mut [f32], &mut [f32]) = if size_y <= 512 {
-        (&mut yi_stack[..size_y], &mut yf_stack[..size_y], &mut sy_stack[..size_y])
-    } else {
-        yi_heap = vec![0i32; size_y];
-        yf_heap = vec![0f32; size_y];
-        sy_heap = vec![0f32; size_y];
-        (&mut yi_heap, &mut yf_heap, &mut sy_heap)
-    };
-
-    for y in 0..size_y {
-        let by = min_y.wrapping_add((y as i32).wrapping_mul(step_y));
-        let py = wrap((by as f64) * y_scale) + offset_y;
-        let yi = mth_floor(py);
-        let yf = (py - (yi as f64)) as f32;
-        yi_arr[y] = yi;
-        yf_arr[y] = yf;
-        sy_arr[y] = smoothstep(yf);
-    }
-
-    // Precompute X axis (reused size_z times)
+    let size_y = yi_arr.len();
     let mut px0_stack = [0i32; 256];
     let mut px1_stack = [0i32; 256];
     let mut xf_stack = [0f32; 256];
@@ -257,27 +273,25 @@ pub fn perlin_add_volume_scalar(
     }
 }
 
-/// Runtime AVX2 8-wide SIMD implementation (strict IEEE-754 mul+add without FMA -> 0-ULP bit-exact!).
-/// Vectorizes runs of 8 consecutive Y samples sharing the same integer lattice coordinate yi.
+/// Runtime AVX2 8-wide + 4-wide SSE tail SIMD implementation over precomputed Y-axis arrays
+/// (strict IEEE-754 mul+add without FMA contraction -> 0-ULP bit-exact!).
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[target_feature(enable = "avx2")]
-unsafe fn perlin_add_volume_avx2(
+unsafe fn eval_prepared_avx2(
     out: &mut [f32],
     perms: &[u8; 256],
+    yi_arr: &[i32],
+    yf_arr: &[f32],
+    sy_arr: &[f32],
     offset_x: f64,
-    offset_y: f64,
     offset_z: f64,
     min_x: i32,
-    min_y: i32,
     min_z: i32,
     step_x: i32,
-    step_y: i32,
     step_z: i32,
     size_x: usize,
-    size_y: usize,
     size_z: usize,
     xz_scale: f64,
-    y_scale: f64,
     amplitude: f32,
 ) {
     #[cfg(target_arch = "x86")]
@@ -285,54 +299,26 @@ unsafe fn perlin_add_volume_avx2(
     #[cfg(target_arch = "x86_64")]
     use std::arch::x86_64::*;
 
-    if size_x == 0 || size_y == 0 || size_z == 0 {
-        return;
-    }
-
-    let mut yi_stack = [0i32; 512];
-    let mut yf_stack = [0f32; 512];
-    let mut sy_stack = [0f32; 512];
+    let size_y = yi_arr.len();
     let mut run_stack = [0u16; 512];
-    let mut yi_heap;
-    let mut yf_heap;
-    let mut sy_heap;
     let mut run_heap;
-    let (yi_arr, yf_arr, sy_arr, run_arr): (&mut [i32], &mut [f32], &mut [f32], &mut [u16]) =
-        if size_y <= 512 {
-            (
-                &mut yi_stack[..size_y],
-                &mut yf_stack[..size_y],
-                &mut sy_stack[..size_y],
-                &mut run_stack[..size_y],
-            )
-        } else {
-            yi_heap = vec![0i32; size_y];
-            yf_heap = vec![0f32; size_y];
-            sy_heap = vec![0f32; size_y];
-            run_heap = vec![0u16; size_y];
-            (&mut yi_heap, &mut yf_heap, &mut sy_heap, &mut run_heap)
-        };
+    let run_arr: &mut [u16] = if size_y <= 512 {
+        &mut run_stack[..size_y]
+    } else {
+        run_heap = vec![0u16; size_y];
+        &mut run_heap
+    };
 
-    for y in 0..size_y {
-        let by = min_y.wrapping_add((y as i32).wrapping_mul(step_y));
-        let py = wrap((by as f64) * y_scale) + offset_y;
-        let yi = mth_floor(py);
-        let yf = (py - (yi as f64)) as f32;
-        yi_arr[y] = yi;
-        yf_arr[y] = yf;
-        sy_arr[y] = smoothstep(yf);
-    }
-
-    // Precompute contiguous equal-yi run lengths ONCE per octave!
+    // Precompute contiguous equal-yi run lengths ONCE per octave.
     let mut r_end = size_y;
     while r_end > 0 {
         let mut r_start = r_end - 1;
-        let target_yi = yi_arr[r_start];
-        while r_start > 0 && yi_arr[r_start - 1] == target_yi {
+        let target_yi = *yi_arr.get_unchecked(r_start);
+        while r_start > 0 && *yi_arr.get_unchecked(r_start - 1) == target_yi {
             r_start -= 1;
         }
         let len = (r_end - r_start).min(u16::MAX as usize) as u16;
-        run_arr[r_start] = len;
+        *run_arr.get_unchecked_mut(r_start) = len;
         r_end = r_start;
     }
 
@@ -373,6 +359,8 @@ unsafe fn perlin_add_volume_avx2(
 
     let v_one = _mm256_set1_ps(1.0);
     let v_amp = _mm256_set1_ps(amplitude);
+    let v4_one = _mm_set1_ps(1.0);
+    let v4_amp = _mm_set1_ps(amplitude);
     let out_ptr = out.as_mut_ptr();
     let yf_ptr = yf_arr.as_ptr();
     let sy_ptr = sy_arr.as_ptr();
@@ -386,6 +374,7 @@ unsafe fn perlin_add_volume_avx2(
         let zf1 = zf - 1.0;
         let sz = smoothstep(zf);
         let v_sz = _mm256_set1_ps(sz);
+        let v4_sz = _mm_set1_ps(sz);
 
         for x in 0..size_x {
             let p0 = *px0_arr.get_unchecked(x);
@@ -394,6 +383,7 @@ unsafe fn perlin_add_volume_avx2(
             let xf1 = xf - 1.0;
             let sx = *sx_arr.get_unchecked(x);
             let v_sx = _mm256_set1_ps(sx);
+            let v4_sx = _mm_set1_ps(sx);
 
             let mut y = 0usize;
             while y < size_y {
@@ -486,6 +476,40 @@ unsafe fn perlin_add_volume_avx2(
                     }
                 }
 
+                // 4-wide VEX-encoded 128-bit SIMD step for higher-frequency runs (4..7) and 8-wide tails
+                if rem >= 4 {
+                    let vyf = _mm_loadu_ps(yf_ptr.add(y));
+                    let vsy = _mm_loadu_ps(sy_ptr.add(y));
+                    let vyf1 = _mm_sub_ps(vyf, v4_one);
+
+                    let v000 = _mm_add_ps(_mm_set1_ps(d000), _mm_mul_ps(_mm_set1_ps(g000), vyf));
+                    let v100 = _mm_add_ps(_mm_set1_ps(d100), _mm_mul_ps(_mm_set1_ps(g100), vyf));
+                    let v010 = _mm_add_ps(_mm_set1_ps(d010), _mm_mul_ps(_mm_set1_ps(g010), vyf1));
+                    let v110 = _mm_add_ps(_mm_set1_ps(d110), _mm_mul_ps(_mm_set1_ps(g110), vyf1));
+
+                    let x00 = _mm_add_ps(v000, _mm_mul_ps(v4_sx, _mm_sub_ps(v100, v000)));
+                    let x10 = _mm_add_ps(v010, _mm_mul_ps(v4_sx, _mm_sub_ps(v110, v010)));
+                    let y0 = _mm_add_ps(x00, _mm_mul_ps(vsy, _mm_sub_ps(x10, x00)));
+
+                    let v001 = _mm_add_ps(_mm_set1_ps(d001), _mm_mul_ps(_mm_set1_ps(g001), vyf));
+                    let v101 = _mm_add_ps(_mm_set1_ps(d101), _mm_mul_ps(_mm_set1_ps(g101), vyf));
+                    let v011 = _mm_add_ps(_mm_set1_ps(d011), _mm_mul_ps(_mm_set1_ps(g011), vyf1));
+                    let v111 = _mm_add_ps(_mm_set1_ps(d111), _mm_mul_ps(_mm_set1_ps(g111), vyf1));
+
+                    let x01 = _mm_add_ps(v001, _mm_mul_ps(v4_sx, _mm_sub_ps(v101, v001)));
+                    let x11 = _mm_add_ps(v011, _mm_mul_ps(v4_sx, _mm_sub_ps(v111, v011)));
+                    let y1 = _mm_add_ps(x01, _mm_mul_ps(vsy, _mm_sub_ps(x11, x01)));
+
+                    let n = _mm_add_ps(y0, _mm_mul_ps(v4_sz, _mm_sub_ps(y1, y0)));
+                    let cur = _mm_loadu_ps(out_ptr.add(idx));
+                    let updated = _mm_add_ps(cur, _mm_mul_ps(v4_amp, n));
+                    _mm_storeu_ps(out_ptr.add(idx), updated);
+
+                    y += 4;
+                    idx += 4;
+                    rem -= 4;
+                }
+
                 while rem > 0 {
                     let yf = *yf_arr.get_unchecked(y);
                     let sy = *sy_arr.get_unchecked(y);
@@ -513,13 +537,13 @@ unsafe fn perlin_add_volume_avx2(
     }
 }
 
-#[inline]
-fn dispatch_perlin_add_volume(
+pub fn perlin_add_volume_scalar(
     out: &mut [f32],
     perms: &[u8; 256],
     offset_x: f64,
     offset_y: f64,
     offset_z: f64,
+    fudge_y_scale: Option<f64>,
     min_x: i32,
     min_y: i32,
     min_z: i32,
@@ -533,21 +557,84 @@ fn dispatch_perlin_add_volume(
     y_scale: f64,
     amplitude: f32,
 ) {
+    if size_x == 0 || size_y == 0 || size_z == 0 {
+        return;
+    }
+    let mut yi_stack = [0i32; 512];
+    let mut yf_stack = [0f32; 512];
+    let mut sy_stack = [0f32; 512];
+    let mut yi_heap;
+    let mut yf_heap;
+    let mut sy_heap;
+    let (yi_arr, yf_arr, sy_arr): (&mut [i32], &mut [f32], &mut [f32]) = if size_y <= 512 {
+        (&mut yi_stack[..size_y], &mut yf_stack[..size_y], &mut sy_stack[..size_y])
+    } else {
+        yi_heap = vec![0i32; size_y];
+        yf_heap = vec![0f32; size_y];
+        sy_heap = vec![0f32; size_y];
+        (&mut yi_heap, &mut yf_heap, &mut sy_heap)
+    };
+    fill_y_axis(yi_arr, yf_arr, sy_arr, offset_y, fudge_y_scale, min_y, step_y, y_scale);
+    eval_prepared_scalar(
+        out, perms, yi_arr, yf_arr, sy_arr, offset_x, offset_z,
+        min_x, min_z, step_x, step_z, size_x, size_z, xz_scale, amplitude,
+    );
+}
+
+#[inline]
+fn dispatch_perlin_add_volume(
+    out: &mut [f32],
+    perms: &[u8; 256],
+    offset_x: f64,
+    offset_y: f64,
+    offset_z: f64,
+    fudge_y_scale: Option<f64>,
+    min_x: i32,
+    min_y: i32,
+    min_z: i32,
+    step_x: i32,
+    step_y: i32,
+    step_z: i32,
+    size_x: usize,
+    size_y: usize,
+    size_z: usize,
+    xz_scale: f64,
+    y_scale: f64,
+    amplitude: f32,
+) {
+    if size_x == 0 || size_y == 0 || size_z == 0 {
+        return;
+    }
+    let mut yi_stack = [0i32; 512];
+    let mut yf_stack = [0f32; 512];
+    let mut sy_stack = [0f32; 512];
+    let mut yi_heap;
+    let mut yf_heap;
+    let mut sy_heap;
+    let (yi_arr, yf_arr, sy_arr): (&mut [i32], &mut [f32], &mut [f32]) = if size_y <= 512 {
+        (&mut yi_stack[..size_y], &mut yf_stack[..size_y], &mut sy_stack[..size_y])
+    } else {
+        yi_heap = vec![0i32; size_y];
+        yf_heap = vec![0f32; size_y];
+        sy_heap = vec![0f32; size_y];
+        (&mut yi_heap, &mut yf_heap, &mut sy_heap)
+    };
+    fill_y_axis(yi_arr, yf_arr, sy_arr, offset_y, fudge_y_scale, min_y, step_y, y_scale);
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
         if is_x86_feature_detected!("avx2") {
             unsafe {
-                perlin_add_volume_avx2(
-                    out, perms, offset_x, offset_y, offset_z, min_x, min_y, min_z, step_x, step_y,
-                    step_z, size_x, size_y, size_z, xz_scale, y_scale, amplitude,
+                eval_prepared_avx2(
+                    out, perms, yi_arr, yf_arr, sy_arr, offset_x, offset_z,
+                    min_x, min_z, step_x, step_z, size_x, size_z, xz_scale, amplitude,
                 );
             }
             return;
         }
     }
-    perlin_add_volume_scalar(
-        out, perms, offset_x, offset_y, offset_z, min_x, min_y, min_z, step_x, step_y, step_z,
-        size_x, size_y, size_z, xz_scale, y_scale, amplitude,
+    eval_prepared_scalar(
+        out, perms, yi_arr, yf_arr, sy_arr, offset_x, offset_z,
+        min_x, min_z, step_x, step_z, size_x, size_z, xz_scale, amplitude,
     );
 }
 
@@ -583,7 +670,6 @@ pub extern "C" fn ferrum_cpu_features() -> u32 {
 }
 
 /// Evaluates a single PerlinNoise octave into `out[0..size_x*size_y*size_z]`.
-/// Returns 0 on success, negative on invalid arguments or bounds violation.
 #[no_mangle]
 pub unsafe extern "C" fn ferrum_perlin_add_volume(
     out_ptr: *mut f32,
@@ -620,24 +706,72 @@ pub unsafe extern "C" fn ferrum_perlin_add_volume(
         return 0;
     }
     let out = slice::from_raw_parts_mut(out_ptr, total);
-    let perms_slice = slice::from_raw_parts(perms_ptr, 256);
-    let perms: &[u8; 256] = match perms_slice.try_into() {
+    let perms: &[u8; 256] = match slice::from_raw_parts(perms_ptr, 256).try_into() {
         Ok(arr) => arr,
         Err(_) => return -4,
     };
     dispatch_perlin_add_volume(
-        out, perms, offset_x, offset_y, offset_z, min_x, min_y, min_z, step_x, step_y, step_z,
+        out, perms, offset_x, offset_y, offset_z, None,
+        min_x, min_y, min_z, step_x, step_y, step_z,
+        sx, sy, sz, xz_scale, y_scale, amplitude,
+    );
+    0
+}
+
+/// Evaluates a single SmearedPerlinNoise octave (ABI v3) with 0-ULP parity to vanilla `computeFudgeY`.
+#[no_mangle]
+pub unsafe extern "C" fn ferrum_smeared_perlin_add_volume(
+    out_ptr: *mut f32,
+    out_len: i32,
+    perms_ptr: *const u8,
+    offset_x: f64,
+    offset_y: f64,
+    offset_z: f64,
+    fudge_y_scale: f64,
+    min_x: i32,
+    min_y: i32,
+    min_z: i32,
+    step_x: i32,
+    step_y: i32,
+    step_z: i32,
+    size_x: i32,
+    size_y: i32,
+    size_z: i32,
+    xz_scale: f64,
+    y_scale: f64,
+    amplitude: f32,
+) -> i32 {
+    if out_ptr.is_null() || perms_ptr.is_null() || size_x < 0 || size_y < 0 || size_z < 0 || out_len < 0 {
+        return -1;
+    }
+    if fudge_y_scale == 0.0 || !fudge_y_scale.is_finite() {
+        return -5;
+    }
+    let (sx, sy, sz) = (size_x as usize, size_y as usize, size_z as usize);
+    let total = match sx.checked_mul(sy).and_then(|v| v.checked_mul(sz)) {
+        Some(t) => t,
+        None => return -2,
+    };
+    if total > out_len as usize {
+        return -3;
+    }
+    if total == 0 {
+        return 0;
+    }
+    let out = slice::from_raw_parts_mut(out_ptr, total);
+    let perms: &[u8; 256] = match slice::from_raw_parts(perms_ptr, 256).try_into() {
+        Ok(arr) => arr,
+        Err(_) => return -4,
+    };
+    dispatch_perlin_add_volume(
+        out, perms, offset_x, offset_y, offset_z, Some(fudge_y_scale),
+        min_x, min_y, min_z, step_x, step_y, step_z,
         sx, sy, sz, xz_scale, y_scale, amplitude,
     );
     0
 }
 
 /// Evaluates an entire multi-octave NoiseStack::Perlin in ONE FFM boundary crossing.
-/// Packed off-heap layout:
-///   - `perms_ptr`: layer_count * 256 bytes
-///   - `offsets_ptr`: layer_count * 3 f64s ([ox, oy, oz] per layer)
-///   - `freqs_ptr`: layer_count f64s
-///   - `amps_ptr`: layer_count f32s
 #[no_mangle]
 pub unsafe extern "C" fn ferrum_perlin_stack_add_volume(
     out_ptr: *mut f32,
@@ -703,23 +837,9 @@ pub unsafe extern "C" fn ferrum_perlin_stack_add_volume(
         let oy = offsets[i * 3 + 1];
         let oz = offsets[i * 3 + 2];
         dispatch_perlin_add_volume(
-            out,
-            perms,
-            ox,
-            oy,
-            oz,
-            min_x,
-            min_y,
-            min_z,
-            step_x,
-            step_y,
-            step_z,
-            sx,
-            sy,
-            sz,
-            xz_scale * freq,
-            y_scale * freq,
-            amp,
+            out, perms, ox, oy, oz, None,
+            min_x, min_y, min_z, step_x, step_y, step_z,
+            sx, sy, sz, xz_scale * freq, y_scale * freq, amp,
         );
     }
     0
@@ -744,39 +864,37 @@ mod tests {
     }
 
     #[test]
-    fn avx2_matches_scalar_zero_ulp() {
+    fn avx2_and_sse_tail_match_scalar_zero_ulp() {
         let perms = make_perms(20260401);
         let cases = [
-            // (min_x, min_y, min_z, step_x, step_y, step_z, sx, sy, sz, xz_scale, y_scale, amp)
             (-64, -64, 128, 4, 4, 4, 5, 49, 5, 0.015625, 0.0078125, 0.5f32),
             (0, -64, 0, 1, 1, 1, 16, 33, 16, 0.00390625, 0.00390625, 1.25f32),
             (33_554_400, 10, -33_554_400, 4, 8, 4, 5, 17, 5, 1.0, 0.25, -0.75f32),
             (13, 7, -9, 1, 1, 1, 3, 1, 3, 0.5, 0.5, 1.0f32),
-            (100, -32, 200, 2, 1, 2, 7, 19, 7, 0.0625, 0.03125, 0.125f32),
+            (100, -32, 200, 2, 1, 2, 7, 13, 7, 0.0625, 0.1875, 0.125f32), // exercises 4-wide tail
+            (0, 0, 0, 1, 1, 1, 4, 6, 4, 0.125, 0.125, 0.875f32),         // run_len = 6
         ];
 
         for (ci, &(mx, my, mz, stx, sty, stz, sx, sy, sz, xzs, ys, amp)) in cases.iter().enumerate() {
             let n = sx * sy * sz;
-            let mut ref_buf = vec![0.125f32; n];
-            let mut simd_buf = vec![0.125f32; n];
-
-            perlin_add_volume_scalar(
-                &mut ref_buf, &perms, 123.456, 78.912, 234.567,
-                mx, my, mz, stx, sty, stz, sx, sy, sz, xzs, ys, amp,
-            );
-            dispatch_perlin_add_volume(
-                &mut simd_buf, &perms, 123.456, 78.912, 234.567,
-                mx, my, mz, stx, sty, stz, sx, sy, sz, xzs, ys, amp,
-            );
-
-            for i in 0..n {
-                assert_eq!(
-                    ref_buf[i].to_bits(),
-                    simd_buf[i].to_bits(),
-                    "0-ULP mismatch in case {ci} index {i}: scalar={} vs simd={}",
-                    ref_buf[i],
-                    simd_buf[i]
+            for fudge in [None, Some(0.125), Some(0.5), Some(1.0)] {
+                let mut ref_buf = vec![0.125f32; n];
+                let mut simd_buf = vec![0.125f32; n];
+                perlin_add_volume_scalar(
+                    &mut ref_buf, &perms, 123.456, 78.912, 234.567, fudge,
+                    mx, my, mz, stx, sty, stz, sx, sy, sz, xzs, ys, amp,
                 );
+                dispatch_perlin_add_volume(
+                    &mut simd_buf, &perms, 123.456, 78.912, 234.567, fudge,
+                    mx, my, mz, stx, sty, stz, sx, sy, sz, xzs, ys, amp,
+                );
+                for i in 0..n {
+                    assert_eq!(
+                        ref_buf[i].to_bits(),
+                        simd_buf[i].to_bits(),
+                        "0-ULP mismatch in case {ci} fudge={fudge:?} index {i}"
+                    );
+                }
             }
         }
     }
@@ -786,6 +904,7 @@ mod tests {
         let perms = make_perms(1);
         let mut buf = [0.0f32; 4];
         unsafe {
+            assert_eq!(ferrum_abi_version(), 3);
             assert_eq!(
                 ferrum_perlin_add_volume(std::ptr::null_mut(), 4, perms.as_ptr(), 0.0, 0.0, 0.0, 0, 0, 0, 1, 1, 1, 2, 2, 1, 1.0, 1.0, 1.0),
                 -1
@@ -796,6 +915,18 @@ mod tests {
             );
             assert_eq!(
                 ferrum_perlin_add_volume(buf.as_mut_ptr(), 4, perms.as_ptr(), 0.0, 0.0, 0.0, 0, 0, 0, 1, 1, 1, 2, 2, 1, 1.0, 1.0, 1.0),
+                0
+            );
+            assert_eq!(
+                ferrum_smeared_perlin_add_volume(buf.as_mut_ptr(), 4, perms.as_ptr(), 0.0, 0.0, 0.0, 0.0, 0, 0, 0, 1, 1, 1, 2, 2, 1, 1.0, 1.0, 1.0),
+                -5
+            );
+            assert_eq!(
+                ferrum_smeared_perlin_add_volume(buf.as_mut_ptr(), 4, perms.as_ptr(), 0.0, 0.0, 0.0, f64::NAN, 0, 0, 0, 1, 1, 1, 2, 2, 1, 1.0, 1.0, 1.0),
+                -5
+            );
+            assert_eq!(
+                ferrum_smeared_perlin_add_volume(buf.as_mut_ptr(), 4, perms.as_ptr(), 0.0, 0.0, 0.0, 0.25, 0, 0, 0, 1, 1, 1, 2, 2, 1, 1.0, 1.0, 1.0),
                 0
             );
         }

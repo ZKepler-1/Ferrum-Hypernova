@@ -213,6 +213,27 @@ class NativeAndNoiseDifferentialTest {
 
             System.out.printf("[PerlinStack 5x49x5x8] Vanilla=%.1f us | JavaFast=%.1f us (%.2fx) | RustAVX2=%.1f us (%.2fx vs vanilla, %.2fx vs javaFast)%n",
                     refUs, javaUs, refUs / javaUs, rustUs, refUs / rustUs, javaUs / rustUs);
+
+            // Verify ABI v3 SmearedPerlinNoise 0-ULP JavaFast vs Rust AVX2 (+ 4-wide tail) parity
+            double[] fudges = {0.125, 0.25, 0.5, 1.0};
+            for (int[] v : volumes) {
+                int total = v[6] * v[7] * v[8];
+                for (double fudge : fudges) {
+                    float[] jSmeared = new float[total];
+                    float[] rSmeared = new float[total];
+                    Arrays.fill(jSmeared, -0.375f);
+                    Arrays.fill(rSmeared, -0.375f);
+                    PerlinNoiseEngine.addSmearedVolumeJavaFast(perms[0], ox[0], oy[0], oz[0], fudge, jSmeared,
+                            v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], 0.0625, 0.03125, 0.625f);
+                    assertTrue(bridge.addSmearedPerlinVolume(rSmeared, perms[0], ox[0], oy[0], oz[0], fudge,
+                            v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], 0.0625, 0.03125, 0.625f));
+                    for (int idx = 0; idx < total; idx++) {
+                        assertEquals(Float.floatToRawIntBits(jSmeared[idx]), Float.floatToRawIntBits(rSmeared[idx]),
+                                "Rust ABI v3 SmearedPerlin mismatch fudge=" + fudge + " idx=" + idx);
+                    }
+                }
+            }
+            assertFalse(bridge.addSmearedPerlinVolume(new float[8], perms[0], 0, 0, 0, 0.0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 0.1, 0.1, 1f));
         }
     }
 

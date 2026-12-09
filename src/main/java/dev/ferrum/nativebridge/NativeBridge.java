@@ -27,7 +27,7 @@ import java.nio.file.StandardCopyOption;
  * transparently falls back to the 0-ULP bit-exact Java engine.
  */
 public final class NativeBridge implements AutoCloseable {
-    public static final int EXPECTED_ABI_VERSION = 2;
+    public static final int EXPECTED_ABI_VERSION = 3;
     private static final String LIB_BASE_NAME = "ferrum_bridge";
     private static final Logger LOGGER = LoggerFactory.getLogger("Ferrum/Native");
 
@@ -48,6 +48,7 @@ public final class NativeBridge implements AutoCloseable {
     private Path extractedDir;
 
     private MethodHandle mhPerlinAddVolume;
+    private MethodHandle mhSmearedPerlinAddVolume;
     private MethodHandle mhPerlinStackAddVolume;
 
     /**
@@ -189,6 +190,32 @@ public final class NativeBridge implements AutoCloseable {
                     )
             );
 
+            this.mhSmearedPerlinAddVolume = linker.downcallHandle(
+                    lookup.find("ferrum_smeared_perlin_add_volume").orElseThrow(),
+                    FunctionDescriptor.of(
+                            ValueLayout.JAVA_INT,
+                            ValueLayout.ADDRESS,     // out_ptr
+                            ValueLayout.JAVA_INT,    // out_len
+                            ValueLayout.ADDRESS,     // perms_ptr
+                            ValueLayout.JAVA_DOUBLE, // offset_x
+                            ValueLayout.JAVA_DOUBLE, // offset_y
+                            ValueLayout.JAVA_DOUBLE, // offset_z
+                            ValueLayout.JAVA_DOUBLE, // fudge_y_scale
+                            ValueLayout.JAVA_INT,    // min_x
+                            ValueLayout.JAVA_INT,    // min_y
+                            ValueLayout.JAVA_INT,    // min_z
+                            ValueLayout.JAVA_INT,    // step_x
+                            ValueLayout.JAVA_INT,    // step_y
+                            ValueLayout.JAVA_INT,    // step_z
+                            ValueLayout.JAVA_INT,    // size_x
+                            ValueLayout.JAVA_INT,    // size_y
+                            ValueLayout.JAVA_INT,    // size_z
+                            ValueLayout.JAVA_DOUBLE, // xz_scale
+                            ValueLayout.JAVA_DOUBLE, // y_scale
+                            ValueLayout.JAVA_FLOAT   // amplitude
+                    )
+            );
+
             this.mhPerlinStackAddVolume = linker.downcallHandle(
                     lookup.find("ferrum_perlin_stack_add_volume").orElseThrow(),
                     FunctionDescriptor.of(
@@ -223,6 +250,7 @@ public final class NativeBridge implements AutoCloseable {
         } catch (Throwable t) {
             this.loaded = false;
             this.mhPerlinAddVolume = null;
+            this.mhSmearedPerlinAddVolume = null;
             this.mhPerlinStackAddVolume = null;
             closeQuietly();
             this.status = "Unavailable (" + t.getClass().getSimpleName() + ": " + t.getMessage() + "), Java fallback active";
@@ -272,6 +300,55 @@ public final class NativeBridge implements AutoCloseable {
             return false;
         } catch (Throwable t) {
             LOGGER.warn("[Ferrum/Native] addPerlinVolume failed — disabling native path: {}", t.getMessage());
+            loaded = false;
+            return false;
+        }
+    }
+
+    public boolean addSmearedPerlinVolume(
+            float[] out,
+            byte[] perms,
+            double offsetX, double offsetY, double offsetZ,
+            double fudgeYScale,
+            int minX, int minY, int minZ,
+            int stepX, int stepY, int stepZ,
+            int sizeX, int sizeY, int sizeZ,
+            double xzScale, double yScale, float amplitude
+    ) {
+        MethodHandle mh = this.mhSmearedPerlinAddVolume;
+        if (!loaded || mh == null || perms.length < 256 || fudgeYScale == 0.0 || !Double.isFinite(fudgeYScale)) {
+            return false;
+        }
+        if (sizeX <= 0 || sizeY <= 0 || sizeZ <= 0) {
+            return sizeX == 0 || sizeY == 0 || sizeZ == 0;
+        }
+        long totalL = (long) sizeX * (long) sizeY * (long) sizeZ;
+        if (totalL > out.length) {
+            return false;
+        }
+        int total = (int) totalL;
+        try {
+            OffHeapScratch scratch = SCRATCH.get();
+            MemorySegment fSeg = scratch.ensureFloats(total);
+            MemorySegment.copy(out, 0, fSeg, ValueLayout.JAVA_FLOAT, 0L, total);
+            MemorySegment.copy(perms, 0, scratch.permBuf, ValueLayout.JAVA_BYTE, 0L, 256);
+            int rc = (int) mh.invokeExact(
+                    fSeg, total,
+                    scratch.permBuf,
+                    offsetX, offsetY, offsetZ,
+                    fudgeYScale,
+                    minX, minY, minZ,
+                    stepX, stepY, stepZ,
+                    sizeX, sizeY, sizeZ,
+                    xzScale, yScale, amplitude
+            );
+            if (rc == 0) {
+                MemorySegment.copy(fSeg, ValueLayout.JAVA_FLOAT, 0L, out, 0, total);
+                return true;
+            }
+            return false;
+        } catch (Throwable t) {
+            LOGGER.warn("[Ferrum/Native] addSmearedPerlinVolume failed — disabling native path: {}", t.getMessage());
             loaded = false;
             return false;
         }

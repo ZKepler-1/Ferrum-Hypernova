@@ -209,6 +209,55 @@ public final class PerlinNoiseEngine {
         }
     }
 
+    public static void addSmearedVolume(
+            byte[] perms,
+            double offsetX, double offsetY, double offsetZ,
+            double fudgeYScale,
+            float[] out,
+            int minX, int minY, int minZ,
+            int stepX, int stepY, int stepZ,
+            int sizeX, int sizeY, int sizeZ,
+            double xzScale, double yScale, float amplitude
+    ) {
+        int totalSamples = sizeX * sizeY * sizeZ;
+        if (totalSamples <= 0) {
+            return;
+        }
+        FerrumKernel kernel = FerrumKernel.getOrNull();
+        NativeBridge bridge = kernel != null ? kernel.nativeBridge() : null;
+        AdaptiveExecutionEngine adaptive = kernel != null ? kernel.adaptive() : null;
+        boolean nativeOk = bridge != null && bridge.isLoaded();
+
+        int bucket = AdaptiveExecutionEngine.bucketForSamples(totalSamples);
+        int token = adaptive != null
+                ? adaptive.beginDispatch(bucket, nativeOk)
+                : (nativeOk && totalSamples >= 256 ? 1 : 0);
+
+        boolean useNative = (token == 1 || token == 3);
+        boolean timed = (token == 2 || token == 3);
+        long t0 = timed ? System.nanoTime() : 0L;
+
+        if (useNative) {
+            boolean ok = bridge.addSmearedPerlinVolume(
+                    out, perms, offsetX, offsetY, offsetZ, fudgeYScale,
+                    minX, minY, minZ, stepX, stepY, stepZ, sizeX, sizeY, sizeZ,
+                    xzScale, yScale, amplitude
+            );
+            if (ok) {
+                if (timed) {
+                    adaptive.recordSample(bucket, AdaptiveExecutionEngine.Strategy.NATIVE_SIMD, System.nanoTime() - t0);
+                }
+                return;
+            }
+        }
+
+        addSmearedVolumeJavaFast(perms, offsetX, offsetY, offsetZ, fudgeYScale, out,
+                minX, minY, minZ, stepX, stepY, stepZ, sizeX, sizeY, sizeZ, xzScale, yScale, amplitude);
+        if (timed && !useNative) {
+            adaptive.recordSample(bucket, AdaptiveExecutionEngine.Strategy.JAVA_FAST, System.nanoTime() - t0);
+        }
+    }
+
     public static void addStackVolumeJavaFast(
             PackedPerlinStack stack,
             float[] out,
