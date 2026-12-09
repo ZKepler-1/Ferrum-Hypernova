@@ -1,5 +1,7 @@
 package dev.ferrum.mixin;
 
+import dev.ferrum.light.ColumnShardedLightTable;
+import dev.ferrum.light.FerrumVisibleLightMap;
 import it.unimi.dsi.fastutil.HashCommon;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.world.level.chunk.DataLayer;
@@ -23,7 +25,7 @@ import java.util.Arrays;
  * Automatically skipped when ScalableLux or Starlight is installed.
  */
 @Mixin(DataLayerStorageMap.class)
-public abstract class DataLayerStorageMapLightMixin {
+public abstract class DataLayerStorageMapLightMixin implements FerrumVisibleLightMap {
     @Unique private static final int FERRUM_CACHE_SIZE = 8;
     @Unique private static final int FERRUM_CACHE_MASK = FERRUM_CACHE_SIZE - 1;
     @Unique private static final long FERRUM_EMPTY_KEY = Long.MAX_VALUE;
@@ -35,6 +37,30 @@ public abstract class DataLayerStorageMapLightMixin {
     @Unique private DataLayer ferrum$lastVal0 = null;
     @Unique private final long[] ferrum$keys = new long[FERRUM_CACHE_SIZE];
     @Unique private final DataLayer[] ferrum$vals = new DataLayer[FERRUM_CACHE_SIZE];
+    @Unique private ColumnShardedLightTable ferrum$visibleTable;
+
+    @Override
+    public void ferrum$attachVisibleTable(ColumnShardedLightTable table) {
+        this.ferrum$visibleTable = table;
+    }
+
+    @Override
+    public ColumnShardedLightTable ferrum$visibleTable() {
+        return this.ferrum$visibleTable;
+    }
+
+    @Override
+    public Long2ObjectOpenHashMap<DataLayer> ferrum$rawMap() {
+        return this.map;
+    }
+
+    @Inject(method = "hasLayer(J)Z", at = @At("HEAD"), cancellable = true)
+    private void ferrum$hasLayerVisible(long sectionPos, CallbackInfoReturnable<Boolean> cir) {
+        ColumnShardedLightTable visible = this.ferrum$visibleTable;
+        if (visible != null) {
+            cir.setReturnValue(visible.getSection(sectionPos) != null);
+        }
+    }
 
     @Inject(method = "<init>", at = @At("TAIL"))
     private void ferrum$initCache(Long2ObjectOpenHashMap<DataLayer> map, CallbackInfo ci) {
@@ -66,6 +92,10 @@ public abstract class DataLayerStorageMapLightMixin {
                 this.ferrum$vals[slot] = layer;
             }
             return layer;
+        }
+        ColumnShardedLightTable visible = this.ferrum$visibleTable;
+        if (visible != null) {
+            return (DataLayer) visible.getSection(sectionPos);
         }
         return this.map.get(sectionPos);
     }

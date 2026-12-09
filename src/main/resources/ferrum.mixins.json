@@ -9,6 +9,8 @@
     "BiomeManagerOptimizationMixin",
     "ClimateRTreeBiomeMixin",
     "DataLayerStorageMapLightMixin",
+    "LayerLightSectionStorageLightMixin",
+    "SkyLightSectionStorageLightMixin",
     "PalettedContainerMemoryMixin",
     "PalettedContainerLookupMixin",
     "PerlinNoiseWorldgenMixin",

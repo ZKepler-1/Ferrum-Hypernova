@@ -32,3 +32,5 @@ accessible field net/minecraft/world/level/levelgen/material/MaterialRuleContext
 accessible field net/minecraft/world/level/levelgen/material/MaterialRuleContext lastUpdateXZ J
 accessible class net/minecraft/world/level/chunk/PalettedContainer$Data
 accessible field net/minecraft/world/level/chunk/SingleValuePalette value Ljava/lang/Object;
+accessible field net/minecraft/world/level/lighting/SkyLightSectionStorage$SkyDataLayerStorageMap currentLowestY I
+accessible field net/minecraft/world/level/lighting/SkyLightSectionStorage$SkyDataLayerStorageMap topSections Lit/unimi/dsi/fastutil/longs/Long2IntOpenHashMap;
