@@ -8,10 +8,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class CompatibilityLedgerTest {
     @Test
-    void delegatesCapabilitiesToInstalledMods() {
+    void delegatesConflictingCapabilitiesAndKeepsDisjointActive() {
         Map<String, String> mods = Map.of(
-                "sodium", "0.9.4-beta.2+mc26.3",
-                "lithium", "0.26.4+mc26.3",
+                "sodium", "0.9.4+mc26.3",
+                "lithium", "0.26.6+mc26.3",
                 "ferritecore", "9.0.0"
         );
         CompatibilityLedger ledger = new CompatibilityLedger(mods::get);
@@ -20,8 +20,17 @@ class CompatibilityLedgerTest {
         assertEquals("sodium", ledger.entry(Capability.CHUNK_RENDER).owner());
         assertEquals(CompatibilityLedger.Decision.DELEGATED, ledger.entry(Capability.SHAPES_QUERY).decision());
         assertEquals("lithium", ledger.entry(Capability.SHAPES_QUERY).owner());
-        assertEquals(CompatibilityLedger.Decision.DELEGATED, ledger.entry(Capability.MEMORY_DEDUP).decision());
+        // Verified disjoint on MC 26.3: Lithium/FerriteCore do not touch BiomeManager, Climate$RTree,
+        // PalettedContainer#reencodeContents, or PalettedContainer#get(int).
+        assertEquals(CompatibilityLedger.Decision.FERRUM_ACTIVE, ledger.entry(Capability.BIOME_QUERY).decision());
+        assertEquals(CompatibilityLedger.Decision.FERRUM_ACTIVE, ledger.entry(Capability.MEMORY_DEDUP).decision());
         assertEquals(CompatibilityLedger.Decision.FERRUM_ACTIVE, ledger.entry(Capability.CHUNK_LIGHT).decision());
+
+        CompatibilityLedger strict = new CompatibilityLedger(mods::get, true);
+        assertEquals(CompatibilityLedger.Decision.DELEGATED, strict.entry(Capability.BIOME_QUERY).decision());
+        assertEquals("lithium", strict.entry(Capability.BIOME_QUERY).owner());
+        assertEquals(CompatibilityLedger.Decision.DELEGATED, strict.entry(Capability.MEMORY_DEDUP).decision());
+        assertEquals("ferritecore", strict.entry(Capability.MEMORY_DEDUP).owner());
     }
 
     @Test

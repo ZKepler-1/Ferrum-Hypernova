@@ -51,24 +51,25 @@ public final class FerrumMixinPlugin implements IMixinConfigPlugin {
         if (passthrough) {
             return false;
         }
+        boolean strict = config.strictCompatDelegation();
         if (mixinClassName.contains("Shape") && (lithiumLoaded || !config.shapeCacheEnabled())) {
             LOGGER.info("[Ferrum] Skipping {} (lithium={}, enabled={})", mixinClassName, lithiumLoaded, config.shapeCacheEnabled());
             return false;
         }
-        if (mixinClassName.contains("Biome") && (lithiumLoaded || !config.biomeOptimizationEnabled())) {
-            LOGGER.info("[Ferrum] Skipping {} (lithium={}, enabled={})", mixinClassName, lithiumLoaded, config.biomeOptimizationEnabled());
+        if (mixinClassName.contains("Biome") && ((strict && lithiumLoaded) || !config.biomeOptimizationEnabled())) {
+            LOGGER.info("[Ferrum] Skipping {} (strict={}, lithium={}, enabled={})", mixinClassName, strict, lithiumLoaded, config.biomeOptimizationEnabled());
             return false;
         }
         if (mixinClassName.contains("Light") && (externalLightLoaded || !config.chunkLightOptimizationEnabled())) {
             LOGGER.info("[Ferrum] Skipping {} (externalLight={}, enabled={})", mixinClassName, externalLightLoaded, config.chunkLightOptimizationEnabled());
             return false;
         }
-        if (mixinClassName.contains("Memory") && (ferriteLoaded || !config.memoryOptimizationEnabled())) {
-            LOGGER.info("[Ferrum] Skipping {} (ferritecore={}, enabled={})", mixinClassName, ferriteLoaded, config.memoryOptimizationEnabled());
+        if (mixinClassName.contains("Memory") && ((strict && ferriteLoaded) || !config.memoryOptimizationEnabled())) {
+            LOGGER.info("[Ferrum] Skipping {} (strict={}, ferritecore={}, enabled={})", mixinClassName, strict, ferriteLoaded, config.memoryOptimizationEnabled());
             return false;
         }
-        if (mixinClassName.contains("PalettedContainerLookup") && (lithiumLoaded || ferriteLoaded || !config.memoryOptimizationEnabled())) {
-            LOGGER.info("[Ferrum] Skipping {} (lithium={}, ferritecore={}, enabled={})", mixinClassName, lithiumLoaded, ferriteLoaded, config.memoryOptimizationEnabled());
+        if (mixinClassName.contains("PalettedContainerLookup") && ((strict && (lithiumLoaded || ferriteLoaded)) || !config.memoryOptimizationEnabled())) {
+            LOGGER.info("[Ferrum] Skipping {} (strict={}, lithium={}, ferritecore={}, enabled={})", mixinClassName, strict, lithiumLoaded, ferriteLoaded, config.memoryOptimizationEnabled());
             return false;
         }
         if (mixinClassName.contains("Worldgen") && !config.worldgenNoiseOptimizationEnabled()) {

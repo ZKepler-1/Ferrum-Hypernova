@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.Unique;
 /**
  * Eliminates the 7-element long[] heap allocation inside Climate.RTree#search
  * (1.45% of all client flight allocations in JFR) using a tiny thread-local scratch array.
- * Automatically skipped when Lithium is installed or opt.biome=false.
+ * Remains active alongside Lithium 0.26.x on MC 26.3 (verified disjoint); skipped when opt.biome=false or compat.strictDelegate=true with Lithium.
  */
 @Mixin(Climate.RTree.class)
 public abstract class ClimateRTreeBiomeMixin<T> {

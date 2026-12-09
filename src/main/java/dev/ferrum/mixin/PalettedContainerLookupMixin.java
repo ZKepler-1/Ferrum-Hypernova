@@ -15,7 +15,7 @@ import org.spongepowered.asm.mixin.Shadow;
  * Breaks HotSpot C2's bimorphic inline-cache limit ({@code TypeProfileWidth=2}) inside
  * {@link PalettedContainer#get(int)} ({@code 8.79%} total JFR CPU) with zero-overhead ordered
  * {@code instanceof} guards (adds zero fields to any container, storage, or palette object).
- * Automatically skipped when Lithium or FerriteCore is loaded, or when {@code opt.memory=false}.
+ * Remains active alongside Lithium 0.26.x and FerriteCore 9.x on MC 26.3 (verified disjoint); skipped when opt.memory=false or compat.strictDelegate=true.
  */
 @Mixin(PalettedContainer.class)
 public abstract class PalettedContainerLookupMixin<T> {

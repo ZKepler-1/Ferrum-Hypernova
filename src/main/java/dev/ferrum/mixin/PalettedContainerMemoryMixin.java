@@ -18,7 +18,7 @@ import java.util.Arrays;
  *
  * Verified against MC 26.3 bytecode: both callers immediately pass the returned int[] into
  * new SimpleBitStorage(bits, size, int[]) and never retain a reference to it.
- * Automatically skipped when FerriteCore is installed or opt.memory=false.
+ * Remains active alongside FerriteCore 9.x on MC 26.3 (verified disjoint); skipped when opt.memory=false or compat.strictDelegate=true with FerriteCore.
  */
 @Mixin(PalettedContainer.class)
 public abstract class PalettedContainerMemoryMixin {

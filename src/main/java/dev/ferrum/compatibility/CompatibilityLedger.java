@@ -29,7 +29,14 @@ public final class CompatibilityLedger {
     private final Map<String, String> detectedMods = new LinkedHashMap<>();
     private final EnumMap<Capability, Entry> entries = new EnumMap<>(Capability.class);
 
+    private final boolean strictDelegation;
+
     public CompatibilityLedger(Function<String, String> modVersionLookup) {
+        this(modVersionLookup, false);
+    }
+
+    public CompatibilityLedger(Function<String, String> modVersionLookup, boolean strictDelegation) {
+        this.strictDelegation = strictDelegation;
         for (String modId : TRACKED_MODS) {
             String ver = modVersionLookup.apply(modId);
             if (ver != null) {
@@ -42,15 +49,31 @@ public final class CompatibilityLedger {
     private void resolveDefaults() {
         assign(Capability.CHUNK_RENDER, "sodium", "external chunk renderer");
         assign(Capability.SHAPES_QUERY, "lithium", "specialized VoxelShape math");
-        assign(Capability.BIOME_QUERY, "lithium", "specialized BiomeManager fast path");
+        assignDisjoint(Capability.BIOME_QUERY, "lithium",
+                "strict delegation enabled",
+                "disjoint from lithium on MC 26.3 (BiomeManager/Climate$RTree untouched)");
         assignFirst(Capability.CHUNK_LIGHT, new String[]{"scalablelux", "starlight"}, "external light engine");
         assign(Capability.ENTITY_SIMULATION, "lithium", "server entity tick/AI optimizations");
         assign(Capability.FLUID_SIMULATION, "lithium", "fluid tick/flow optimizations");
-        assign(Capability.MEMORY_DEDUP, "ferritecore", "blockstate/property memory deduplication");
+        assignDisjoint(Capability.MEMORY_DEDUP, "ferritecore",
+                "strict delegation enabled",
+                "disjoint from ferritecore on MC 26.3 (reencodeContents/get untouched)");
         assign(Capability.SHADER_PIPELINE, "iris", "shader pipeline");
         assign(Capability.IMMEDIATE_RENDER, "immediatelyfast", "immediate-mode draw batching");
         assign(Capability.ENTITY_CULLING, "entityculling", "async entity/block-entity occlusion culling");
         assign(Capability.ASYNC_CHUNK_IO, "c2me", "parallel chunk generation scheduler");
+    }
+
+    private void assignDisjoint(Capability cap, String modId, String strictReason, String activeReason) {
+        if (detectedMods.containsKey(modId)) {
+            if (strictDelegation) {
+                entries.put(cap, new Entry(cap, Decision.DELEGATED, modId, strictReason));
+            } else {
+                entries.put(cap, new Entry(cap, Decision.FERRUM_ACTIVE, "ferrum", activeReason));
+            }
+        } else {
+            entries.put(cap, new Entry(cap, Decision.FERRUM_ACTIVE, "ferrum", "no conflicting mod detected"));
+        }
     }
 
     private void assign(Capability cap, String modId, String reason) {

@@ -19,7 +19,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * Uses pure @Overwrite instead of MixinExtras @WrapMethod/@WrapOperation to eliminate the
  * 1.37% JFR Object[] / Integer argument boxing hotspot on cold misses.
  *
- * Automatically skipped when Lithium is installed or opt.biome=false.
+ * Remains active alongside Lithium 0.26.x on MC 26.3 (verified disjoint); skipped when opt.biome=false or compat.strictDelegate=true with Lithium.
  */
 @Mixin(BiomeManager.class)
 public abstract class BiomeManagerOptimizationMixin {
@@ -53,7 +53,7 @@ public abstract class BiomeManagerOptimizationMixin {
         long id = this.ferrum$managerId;
         long epoch = BiomeQueryCache.currentEpoch();
 
-        int bIdx = BiomeQueryCache.slotIndex(id, x, y, z);
+        int bIdx = cache.indexFor(id, x, y, z);
         Object bHit = cache.probeBlock(bIdx, id, epoch, x, y, z);
         if (bHit != null) {
             return (Holder<Biome>) bHit;
@@ -95,7 +95,7 @@ public abstract class BiomeManagerOptimizationMixin {
         int ry = (best & 2) == 0 ? qy : qy + 1;
         int rz = (best & 1) == 0 ? qz : qz + 1;
 
-        int qIdx = BiomeQueryCache.slotIndex(id, rx, ry, rz);
+        int qIdx = cache.indexFor(id, rx, ry, rz);
         Object qHit = cache.probeQuart(qIdx, id, epoch, rx, ry, rz);
         Holder<Biome> result;
         if (qHit != null) {
