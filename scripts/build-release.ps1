@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
-$version = "0.1.0-alpha.1"
+$version = "0.2.0-alpha.1"
 $stage = Join-Path $root "dist\ferrum-hypernova-$version"
 
 Write-Host "=== [1/4] Building & testing Rust native library (ferrum_bridge.dll) ==="
@@ -26,11 +26,14 @@ Copy-Item -Force "$root\build\libs\ferrum-hypernova-$version-sources.jar" "$stag
 Copy-Item -Force "$root\src\main\resources\natives\windows-x86_64\ferrum_bridge.dll" "$stage\natives\windows-x86_64\"
 
 @'
-# Ferrum Hypernova Default Stable Configuration (schema v1)
+# Ferrum Hypernova Default Stable Configuration (schema v2)
 # Copy to .minecraft/config/ferrum-hypernova.properties (auto-generated if absent).
 # Set any opt.* flag to false to revert that optimization to vanilla behavior.
-schemaVersion=1
+# profile: CONSERVATIVE | BALANCED | AGGRESSIVE
+# native.clientPolicy: AUTO | JAVA_PREFERRED | FORCE_NATIVE
+schemaVersion=2
 profile=BALANCED
+native.clientPolicy=AUTO
 telemetry.enabled=true
 telemetry.periodicLog=false
 telemetry.logIntervalSeconds=30
@@ -42,6 +45,7 @@ opt.chunkLight=true
 opt.renderCulling=true
 opt.memory=true
 opt.worldgenNoise=true
+compat.strictDelegate=false
 scheduler.maxThreads=0
 memory.cacheBudgetMiB=8
 '@ | ForEach-Object { [System.IO.File]::WriteAllText("$stage\config\ferrum-hypernova.properties", $_, [System.Text.UTF8Encoding]::new($false)) }

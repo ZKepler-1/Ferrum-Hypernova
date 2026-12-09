@@ -1,15 +1,18 @@
-# CONFIG.md — Ferrum Hypernova Configuration Reference
+# CONFIG.md — Ferrum Hypernova Configuration Reference (`0.2.0-alpha.1`)
 
-Configuration file path: `config/ferrum-hypernova.properties` (auto-generated on first launch).
-Every optimization is independently reversible. Changes to `opt.*` flags take effect on next game restart because mixins are gated at class-load time (`IMixinConfigPlugin`) for zero runtime overhead.
+Configuration file path: `config/ferrum-hypernova.properties` (auto-generated on first launch, **schema v2**, backward-compatible with schema v1 files).
+Every optimization is independently reversible. Changes to `opt.*` flags and `compat.strictDelegate` take effect on next restart because mixins are gated at class-load time (`IMixinConfigPlugin`) for zero runtime overhead.
 
 ## Default Stable Configuration
 
 ```properties
-# Ferrum Hypernova Configuration (schema v1)
+# Ferrum Hypernova Configuration (schema v2)
 # Set any opt.* flag to false to revert that optimization to vanilla behavior.
-schemaVersion=1
+# profile: CONSERVATIVE | BALANCED | AGGRESSIVE
+# native.clientPolicy: AUTO | JAVA_PREFERRED | FORCE_NATIVE
+schemaVersion=2
 profile=BALANCED
+native.clientPolicy=AUTO
 telemetry.enabled=true
 telemetry.periodicLog=false
 telemetry.logIntervalSeconds=30
@@ -21,33 +24,55 @@ opt.chunkLight=true
 opt.renderCulling=true
 opt.memory=true
 opt.worldgenNoise=true
+compat.strictDelegate=false
 scheduler.maxThreads=0
 memory.cacheBudgetMiB=8
 ```
+
+## Performance Profiles & Memory Budget Scaling
+
+`profile` and `memory.cacheBudgetMiB` (`1..64`) deterministically bound per-thread lookup tables, pooled density buffers, native off-heap scratch segments, adaptive switching hysteresis, and default client render-thread AVX2 gating via `FerrumConfig#resolveCacheBudget(logicalProcessors)`:
+
+| Profile | Max Biome Slots / Thread | Max Shape Slots / Thread | Max `DensityBufferPool` Buffers | Pool Retention (ticks) | Adaptive Switch Hysteresis | Default Client 3D Render AVX2 (`AUTO`) | Max Native Scratch / Thread |
+|---|---:|---:|---:|---:|---:|---|---:|
+| `CONSERVATIVE` | `256` | `256` | `48` | `60` | `0.85` (15% faster required) | Guarded (`JAVA_FAST`) | `64 KiB` |
+| `BALANCED` *(default)* | `512` | `512` | `96` | `100` | `0.92` (8% faster required) | Guarded (`JAVA_FAST`) | `128 KiB` |
+| `AGGRESSIVE` | `1024` | `1024` | `128` | `160` | `0.95` (5% faster required) | Enabled (`NATIVE_SIMD` eligible) | `256 KiB` |
+
+Budget formula (`threads = max(4, logicalProcessors + 4)`):
+- `threadLocalBytes = (cacheMemoryBudgetMiB * 1 MiB) / 4`, `perThreadBytes = max(8 KiB, threadLocalBytes / threads)`.
+- `biomeSlots` = largest power of two `>= 64` at most `min(profile.maxBiomeTableSize, (perThreadBytes * 3 / 4) / 64)`.
+- `shapeSlots` = largest power of two `>= 64` at most `min(profile.maxShapeTableSize, (perThreadBytes / 4) / 16)`.
+- `densityPoolMaxBuffers` = `clamp((totalBytes * 3 / 4) / 64 KiB, 16, profile.maxDensityPoolBuffers)`.
+- `nativeScratchMaxBytes` = `clamp(largestPow2AtMost(min(profile.maxNativeScratchBytes, perThreadBytes), 32 KiB), 32 KiB, 256 KiB)`.
+- `MaterialDensityBufferPool` per-thread retained cap scales with `memory.cacheBudgetMiB`: `2` (`<= 2 MiB`), `8` (`3..15 MiB`, default), `12` (`>= 16 MiB`).
+- At default `BALANCED` + `8 MiB` on a 12-logical-CPU machine (`threads = 16`): `biomeSlots=512`, `shapeSlots=512`, `densityPoolCap=96 (100t)`, `nativeScratch=128 KiB`, `materialPoolCap=8/thread`.
 
 ## Option Descriptions
 
 | Key | Type | Default | System Property Override | Effect |
 |---|---|---:|---|---|
-| `profile` | `CONSERVATIVE` \| `BALANCED` \| `AGGRESSIVE` | `BALANCED` | — | Recorded performance profile identifier. |
+| `profile` | `CONSERVATIVE` \| `BALANCED` \| `AGGRESSIVE` | `BALANCED` | `-Dferrum.profile` | Selects upper cache/pool caps, retention window, adaptive switch hysteresis, and default `AUTO` client boost guard (see table above). |
+| `native.clientPolicy` | `AUTO` \| `JAVA_PREFERRED` \| `FORCE_NATIVE` | `AUTO` | `-Dferrum.native.clientPolicy` | Controls background AVX2 dispatch while a client is actively rendering 3D world frames (`renderLevel && level != null`). `AUTO` defers to `JAVA_FAST` under `CONSERVATIVE`/`BALANCED` (keeping AVX2 active during world spawn generation and always on dedicated servers); `JAVA_PREFERRED` always guards client rendering; `FORCE_NATIVE` allows AVX2 during client rendering regardless of profile. |
 | `telemetry.enabled` | boolean | `true` | — | Enables lock-free frame, tick, and section-compile `PulseEngine` recording. |
 | `telemetry.periodicLog` | boolean | `false` | `-Dferrum.telemetry.periodicLog` | Logs periodic Pulse summaries on a min-priority daemon thread. |
 | `telemetry.logIntervalSeconds` | int (`5..3600`) | `30` | — | Reporting period when `telemetry.periodicLog=true`. |
-| `native.enabled` | boolean | `true` | `-Dferrum.native` | Enables loading bundled `ferrum_bridge.dll` via Java 25 FFM (when `--enable-native-access=ALL-UNNAMED` is supplied). Recommended `true` for dedicated servers, chunk pre-generation, and tightest client 1% low variance; set `false` (or omit the JVM flag) for maximum peak client FPS on 65W-class laptops/APUs (see [BENCHMARK_RESULTS.md](BENCHMARK_RESULTS.md)). |
-| `adaptive.enabled` | boolean | `true` | `-Dferrum.adaptive` | Enables runtime EMA strategy selection between Java fast-path and Rust AVX2 SIMD with hysteresis, cooldown, and rollback. |
-| `opt.renderCulling` | boolean | `true` | `-Dferrum.opt.renderCulling` | Enables RenderPearl flattened inline `CompiledSectionMesh` slice cache (-228 B/mesh), unrolled 3-layer MRU draw-group extraction, pooled `ArrayList<IndexedDraw>`, `ChunkSectionInfo`/`IndexedDraw` reuse, and GPU buffer pre-sizing (`2→4096`). Auto-disabled when **Sodium** is present. |
-| `opt.shapeCache` | boolean | `true` | `-Dferrum.opt.shapeCache` | Enables single-probe 512-slot thread-local reference-identity `VoxelShape` query cache (~7 KiB/thread) with zero-boxing trivial fast paths and pure `@Overwrite` `faceShapeOccludes`. Auto-disabled when **Lithium** is present. |
-| `opt.biome` | boolean | `true` | `-Dferrum.opt.biome` | Enables leak-free two-tier (block + quart) `BiomeManager` cache, bit-exact `getFiddle`, and zero-alloc `Climate.RTree` scratch buffer. Auto-disabled when **Lithium** is present. |
-| `opt.chunkLight` | boolean | `true` | `-Dferrum.opt.chunkLight` | Enables L0 MRU + L1 8-slot direct-mapped `DataLayerStorageMap` cache. Auto-disabled when **ScalableLux** or **Starlight** is present. |
-| `opt.memory` | boolean | `true` | `-Dferrum.opt.memory` | Enables thread-local scratch unpack buffers + remap tables in `PalettedContainer#reencodeContents` (auto-disabled when **FerriteCore** is present) and zero-field ordered `instanceof` devirtualization in `PalettedContainer#get(int)` (auto-disabled when **Lithium** or **FerriteCore** is present). |
-| `opt.worldgenNoise` | boolean | `true` | `-Dferrum.opt.worldgenNoise` | Enables 0-ULP bit-exact `PerlinNoise`/`NoiseStack$Perlin` (Rust AVX2 + Java fast-path) and `SmearedPerlinNoise` acceleration, primitive tri-state `LazyY/XZCondition`, `SamplerContext`/`NoiseChunk`/`ChunkGenerator.doCreateBiomes` `ScopedDensityBuffer` pool recycling, 100-tick pool retention, lazy `MarsagliaPolarGaussian`, zero-alloc positional `XoroshiroRandomSource` fast paths (`VerticalGradientCondition`, `MaterialSystem`, `Aquifer`), and `Aquifer` `MutableDouble` reuse. |
-| `scheduler.maxThreads` | int (`0..16`) | `0` | — | Worker cap for `EntropyScheduler` (`0` = auto: `min(4, max(2, cores / 4))`). |
-| `memory.cacheBudgetMiB` | int (`1..64`) | `8` | — | Soft cache memory budget setting. |
+| `native.enabled` | boolean | `true` | `-Dferrum.native` | Enables loading bundled `ferrum_bridge.dll` via Java 25 FFM (ABI v3, requires `--enable-native-access=ALL-UNNAMED`). Falls back to `JAVA_FAST` cleanly if disabled, unavailable, or unauthorized. |
+| `adaptive.enabled` | boolean | `true` | `-Dferrum.adaptive` | Enables runtime EMA strategy selection between `JAVA_FAST` and `NATIVE_SIMD` with profile hysteresis, cooldown, and 12% rollback. |
+| `opt.renderCulling` | boolean | `true` | `-Dferrum.opt.renderCulling` | Enables direct primitive RenderPearl `prepareChunkRendersIndirect` GPU packing (reusable flat `int[]` + `MemorySegment.copy` + forward write-combining translucent staging), collision-free per-layer reference-identity draw-group matching, single-field volatile `ferrum$directMesh` mirror on `RenderSection`, flattened inline `CompiledSectionMesh` slice cache, and GPU buffer pre-sizing (`2→4096`). Auto-disabled when **Sodium** is present. |
+| `opt.shapeCache` | boolean | `true` | `-Dferrum.opt.shapeCache` | Enables single-probe thread-local reference-identity `VoxelShape` query cache with zero-boxing trivial fast paths and pure `@Overwrite` `faceShapeOccludes`. Auto-disabled when **Lithium** is present. |
+| `opt.biome` | boolean | `true` | `-Dferrum.opt.biome` | Enables leak-free two-tier (block + quart) `BiomeManager` cache, bit-exact `getFiddle`, and zero-alloc `Climate.RTree` scratch buffer. Remains active alongside **Lithium** on MC `26.3` (verified disjoint) unless `compat.strictDelegate=true`. |
+| `opt.chunkLight` | boolean | `true` | `-Dferrum.opt.chunkLight` | Enables wait-free 256-shard column-atomic `ColumnShardedLightTable` (eliminating `LayerLightSectionStorage#swapSectionMap()` full-map `clone()` churn) and L0 MRU + L1 8-slot direct-mapped `DataLayerStorageMap` lookup cache. Auto-disabled when **ScalableLux** or **Starlight** is present. |
+| `opt.memory` | boolean | `true` | `-Dferrum.opt.memory` | Enables thread-local scratch unpack buffers + remap tables in `PalettedContainer#reencodeContents` and zero-field ordered `instanceof` devirtualization in `PalettedContainer#get(int)`. Both remain active alongside **Lithium** and **FerriteCore** on MC `26.3` (verified disjoint) unless `compat.strictDelegate=true`. |
+| `opt.worldgenNoise` | boolean | `true` | `-Dferrum.opt.worldgenNoise` | Enables 0-ULP bit-exact `PerlinNoise`, `NoiseStack$Perlin`, and `SmearedPerlinNoise` acceleration (Rust AVX2 ABI v3 + Java fast-path), primitive tri-state `LazyY/XZCondition`, `SamplerContext`/`NoiseChunk`/`ChunkGenerator.doCreateBiomes` `ScopedDensityBuffer` pool recycling, scoped best-fit resizable `MaterialDensityBufferPool` + unit-step `MaterialRuleContext#getDensitiesInChunk` indexing, allocation-free indexed `Beardifier` iteration, bounded thread-local scratch in `OreFeature`, lazy `MarsagliaPolarGaussian`, zero-alloc positional `XoroshiroRandomSource` fast paths, and `Aquifer` `MutableDouble` reuse. |
+| `compat.strictDelegate` | boolean | `false` | `-Dferrum.compat.strictDelegate` | When `true`, reverts to `0.1.0-alpha.1` coarse delegation by also skipping `BiomeManagerOptimizationMixin`, `ClimateRTreeBiomeMixin`, `PalettedContainerMemoryMixin`, and `PalettedContainerLookupMixin` whenever `lithium` or `ferritecore` is loaded. |
+| `scheduler.maxThreads` | int (`0..16`) | `0` | — | Upper worker cap for the lazy `EntropyScheduler` executor (`0` = auto: `min(4, max(2, cores / 4))`). No threads are spawned until the first task is submitted. |
+| `memory.cacheBudgetMiB` | int (`1..64`) | `8` | `-Dferrum.memory.cacheBudgetMiB` | Hard cap feeding `resolveCacheBudget(...)` and `MaterialDensityBufferPool.configureFromBudgetMiB(...)` (see scaling table above). |
 
 ## Benchmarking Flags (JVM `-D` or Environment Variable)
-- `-Dferrum.passthrough=true` / `FERRUM_PASSTHROUGH=true`: Suppresses all optimization mixins and native execution while keeping only telemetry + benchmark hooks active for clean A/B comparisons.
+- `-Dferrum.passthrough=true` / `FERRUM_PASSTHROUGH=true`: Suppresses all optimization mixins and native execution while keeping only telemetry and benchmark hooks active for clean A/B comparisons.
 - `-Dferrum.autoServerBench=<label>` / `FERRUM_AUTO_SERVER_BENCH`: Runs deterministic server benchmark automatically on `SERVER_STARTED`, writes CSV/JSON to `reports/`, and halts cleanly.
 - `-Dferrum.autoServerBenchTrials=<n>` / `FERRUM_AUTO_SERVER_BENCH_TRIALS`: Number of measured trials after 2 warmups (default `5`).
 - `-Dferrum.autoStress=<label>` / `FERRUM_AUTO_STRESS`: Runs the multi-dimension stress & persistence suite (`100` Overworld + `25` Nether + `25` End chunks, cross-dimension biome cache isolation, `2,048` cascading block updates + `16` TNT explosions, `500` entities × `40` ticks, and 3-dimension sentinel save/reload check when label ends with `_reload`), writes JSON to `reports/`, and halts cleanly.
-- `-Dferrum.autoClientBench=<label>` / `FERRUM_AUTO_CLIENT_BENCH`: Opens `ferrum_bench`, signals `FramerateLimitTracker.onInputReceived()` to avoid AFK throttling, runs scripted scenario, exports JSON + per-frame CSV, and exits.
-- `-Dferrum.benchScenario=sweep|flight` (default `sweep`), `-Dferrum.benchWarmupSec=10`, `-Dferrum.benchMeasureSec=25`, `-Dferrum.benchWorld=ferrum_bench`.
+- `-Dferrum.autoClientBench=<label>` / `FERRUM_AUTO_CLIENT_BENCH`: Opens `ferrum_bench`, signals `FramerateLimitTracker.onInputReceived()` every frame to prevent AFK throttling, runs scripted scenario, exports JSON + per-frame CSV, and exits.
+- `-Dferrum.benchScenario=sweep|flight` (default `sweep`), `-Dferrum.benchWarmupSec=10`, `-Dferrum.benchMeasureSec=30`, `-Dferrum.benchWorld=ferrum_bench`.

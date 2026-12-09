@@ -1,125 +1,104 @@
-# BENCHMARK_RESULTS.md — Ferrum Hypernova (`0.1.0-alpha.1`)
+# BENCHMARK_RESULTS.md — Ferrum Hypernova (`0.2.0-alpha.1` Gen 2)
 
-All results below are clean, unattended measurements captured on an idle machine. Earlier diagnostic runs contaminated by Roblox running in the background were discarded and excluded. Raw JSON snapshots for every run are shipped in `reports/` (`run/reports/` in source checkout).
+## Test Conditions
+- **Minecraft / Loader:** Minecraft Java Edition `26.3`, Fabric Loader `0.20.1`, Fabric API `0.168.0+26.3`
+- **CPU / GPU / OS:** AMD Ryzen 5 5600G (6C/12T, 65W PPT), NVIDIA GeForce GTX 1660 SUPER, Windows 11 (`windows-x86_64`)
+- **JVM:** Eclipse Temurin OpenJDK `25.0.5.1+2-LTS`, `-Xms2G -Xmx3G -XX:+UseG1GC`
+- **Rust Native Bridge:** `ferrum_bridge v0.2.0` (`ABI v3`, Rust `1.100.1`, `SSE2 AVX AVX2 FMA POPCNT`, strict non-FMA AVX2 + 4-wide SIMD tail)
+- **Client Settings:** `1280×720`, Render Distance `16`, Simulation Distance `12`, VSync Off, `maxFps:260` (uncapped), `pauseOnLostFocus:false`, `inactivityFpsLimit:"minimized"`, per-frame `FramerateLimitTracker.onInputReceived()` (`throttle=NONE` verified on every trial)
+- **World / Harness:** Fresh copy of disposable `run/world_template/ferrum_bench` (seed `20260401`) and `run/options.template.txt` before every cold-JVM trial; **`10s` warmup / `30s` measured**; baselines use `-Dferrum.passthrough=true` (all optimization mixins suppressed, telemetry hooks identical). Companion mods: `sodium 0.9.4+mc26.3`, `lithium 0.26.6+mc26.3`, `ferritecore 9.0.0`, `iris 1.12.3+mc26.3`, `immediatelyfast 1.17.1+26.3`, `entityculling 1.12.3`.
+- **Commit Lineage:** Baseline passthrough groups and initial full-suite runs (`gen2_ferrum_sweep`, `gen2_sodium_ferrum_sweep`, `gen2_ded_javafb`, `gen2_ded_lit_fer_ferrum`, `gen2_stress`, `gen2_stress_reload`) were measured on commit `91cfbd4`. After JFR diagnosed height-varying exact-size misses in `MaterialDensityBufferPool`, commit `4b78ae8` switched to best-fit resizable `ReusableDensityBuffer` reuse, and all flight & primary server groups (`gen2_ded_avx2`, `gen2_ferrum_flight`, `gen2_ferrum_javafb_flight`, `gen2_ferrum_forcenative_flight`, `gen2_sodium_ferrum_flight`, `gen2_7mod_flight`) were re-measured on final commit `4b78ae8`. Raw pre-fix `91cfbd4` flight medians are also noted transparently below.
+- **Raw Data:** JSON reports reside in `run/reports/` (`client_bench_gen2_*.json`, `server_bench_gen2_*.json`, `stress_gen2_*.json`) and are archived in the release bundle's `reports/` folder. All medians computed with exact `Floor(n / 2.0)` nearest-rank indexing via `scripts/summarize-reports.ps1`.
 
-> **Data-integrity note (ADR-014):** `scripts/summarize-reports.ps1` originally used `[int]($s.Count / 2)` in PowerShell 5.1, where banker's rounding evaluated `[int](1.5) = 2` on `n=3` historical rows (`n=5` rows were unaffected). Fixed to `[int][Math]::Floor($s.Count / 2.0)` with `InvariantCulture`. Every **final release configuration below uses `n=5` independent cold-JVM trials** and exact medians.
+---
 
-## Test Environment
-- **CPU:** AMD Ryzen 5 5600G (6C/12T @ 3.9 GHz, 65W PPT, SSE2/AVX/AVX2/FMA/POPCNT)
-- **RAM:** 15.89 GiB system memory
-- **GPU:** NVIDIA GeForce GTX 1660 SUPER (driver `32.0.16.1088`)
-- **OS:** Windows 11 x86-64
-- **Java / Rust:** Eclipse Temurin JDK `25.0.5.1+2-LTS` | Rust `1.100.1`
-- **Minecraft / Fabric:** Minecraft Java Edition `26.3`, Fabric Loader `0.20.1`, Fabric API `0.168.0+26.3`
-- **JVM Flags:** `-Xms2G -Xmx3G -XX:+UseG1GC --enable-native-access=ALL-UNNAMED` *(plus `-Dferrum.native=false` for Java-fallback rows)*
-- **Client Options (`run/options.template.txt`, reset before every trial):** `1280×720`, `enableVsync:false`, `maxFps:260`, `renderDistance:16`, `simulationDistance:12`, `fancy`, `biomeBlendRadius:2`, `pauseOnLostFocus:false`, `inactivityFpsLimit:"minimized"`, active `FramerateLimitTracker.onInputReceived()` (`throttle=NONE` verified on all trials).
-- **World:** Seed `20260401`, byte-identical template `run/world_template/ferrum_bench` copied fresh before every client trial; fresh `run/ferrum_bench` before every server run (except explicit `*_reload` persistence checks).
-- **Companion Mod Versions (`run/compat_cache/`):** Sodium `0.9.4+mc26.3`, Lithium `0.26.6+mc26.3`, FerriteCore `9.0.0`, Iris `1.12.3+mc26.3`, ImmediatelyFast `1.17.1+26.3`, EntityCulling `1.12.3`.
+## 1. Client End-to-End Benchmarks (`10s` Warmup / `30s` Measure, Cold JVMs)
 
-## 1. Client `flight` Scenario (10s warmup + 25s measured streaming flight, medians)
+| Group | Commit | `n` | Avg FPS `[min..max]` | Med FPS | 1% Low | 0.1% Low | P95 (ms) | P99 (ms) | MSPT (ms) | Sections (avg ms) | Alloc (MiB/s) | GC Count (ms) | End Heap (MiB) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **A. Vanilla `flight`** *(passthrough)* | `91cfbd4` | 5 | `523.2` `[511.3..533.1]` | `625.2` | `90.2` | `27.4` | `3.84` | `5.99` | `8.66` | `13,953 (3.74)` | `674.3` | `28 (449)` | `1,857` |
+| **B1. Ferrum `flight` (`AUTO` default)** | `4b78ae8` | 5 | **`737.8`** `[728.4..747.3]` | **`859.0`** | **`130.0`** | **`33.8`** | **`2.34`** | **`4.37`** | `8.31` | `14,098 (3.52)` | **`288.1`** | **`14 (309)`** | `1,476` |
+| **B2. Ferrum `flight` (Java fb, `-Dferrum.native=false`)** | `4b78ae8` | 3 | `740.8` `[722.0..743.4]` | `857.0` | `130.0` | `34.5` | `2.39` | `4.48` | `8.13` | `14,139 (3.38)` | `294.7` | `14 (294)` | `1,695` |
+| **B3. Ferrum `flight` (`FORCE_NATIVE`)** | `4b78ae8` | 3 | `720.1` `[720.0..730.7]` | `858.5` | `123.2` | `33.1` | `2.53` | `4.71` | `8.24` | `14,106 (3.45)` | `293.3` | `14 (300)` | `1,562` |
+| **B4. Ferrum `sweep` (`AUTO` default)** | `91cfbd4` | 5 | **`994.4`** `[988.1..998.1]` | `1,061.1` | **`225.8`** | **`61.7`** | **`1.41`** | **`2.18`** | `4.00` | `1,975 (4.01)` | **`115.9`** | **`6 (126)`** | `1,315` |
+| **C. Sodium `0.9.4` only `flight`** *(passthrough)* | `91cfbd4` | 5 | `562.7` `[546.3..565.7]` | `631.8` | `107.7` | `28.7` | `3.13` | `4.71` | `9.41` | `0 (0.00)`* | `630.2` | `22 (400)` | `1,242` |
+| **D1. Sodium `0.9.4` + Ferrum `flight`** | `4b78ae8` | 5 | **`600.4`** `[587.0..606.1]` | **`679.1`** | **`114.5`** | **`29.5`** | **`2.93`** | `4.65` | **`8.75`** | `0 (0.00)`* | **`357.7`** | **`14 (288)`** | **`805`** |
+| **D2. Sodium `0.9.4` + Ferrum `sweep`** | `91cfbd4` | 5 | **`948.8`** `[943.3..964.5]` | `1,034.1` | **`219.9`** | **`62.8`** | **`1.70`** | **`2.45`** | `4.24` | `0 (0.00)`* | **`170.7`** | **`7 (113)`** | `1,436` |
+| **E1. 6-Mod Stack only `flight`** *(passthrough)* | `91cfbd4` | 5 | `572.2` `[553.0..579.2]` | `652.0` | `114.2` | `30.6` | `3.04` | `4.62` | `7.94` | `0 (0.00)`* | `554.6` | `20 (352)` | `853` |
+| **E2. 7-Mod Stack + Ferrum `flight`** | `4b78ae8` | 5 | `564.2` `[527.6..576.8]` | `642.3` | **`121.9`** | `29.6` | `3.11` | **`4.56`** | `8.02` | `0 (0.00)`* | **`362.9`** | **`14 (266)`** | `1,348` |
 
-| Configuration | `n` | Avg FPS `[min..max]` | Med FPS | 1% Low | 0.1% Low | P95 ms | P99 ms | MSPT | Sec Compiled (avg) | Alloc MiB/s | Young GC (ms) | Heap MiB |
-|---|---:|---|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|
-| **A. Vanilla** (`passthrough=true`) | 5 | `510.8` `[465.2..526.4]` | `591.6` | `93.9` | `29.3` | `3.89` | `5.73` | `8.91` | `11904 (2.57 ms)` | `660.3` | `22 (375)` | `1277` |
-| Ferrum Wave 1 (render only) | 3 | `618.3` `[588.7..622.1]` | `734.3` | `102.5` | `30.7` | `3.10` | `5.29` | `9.00` | `12042 (2.58 ms)` | `604.1` | `20 (354)` | `1665` |
-| Ferrum Wave 2 (+world/cache/mem) | 3 | `603.4` `[593.0..609.6]` | `739.4` | `104.8` | `29.8` | `3.32` | `5.33` | `9.02` | `11968 (2.42 ms)` | `526.1` | `20 (360)` | `1430` |
-| Ferrum Wave 4 (`critical` FFM) | 5 | `593.4` `[546.8..652.1]` | `721.4` | `101.0` | `30.4` | `3.42` | `5.48` | `8.63` | `11980 (2.61 ms)` | `477.1` | `16 (322)` | `1655` |
-| Ferrum Wave 4 (safepoint-safe FFM) | 5 | `573.9` `[557.3..612.0]` | `698.3` | `97.8` | `27.9` | `3.44` | `5.46` | `8.86` | `12011 (2.49 ms)` | `474.2` | `16 (321)` | `1340` |
-| Ferrum Wave 5 (`NoiseChunk` + `Xoroshiro`) | 5 | `587.6` `[563.1..606.0]` | `713.6` | `103.0` | `27.3` | `3.41` | `5.43` | `8.63` | `11972 (2.44 ms)` | `421.3` | `14 (310)` | `1587` |
-| Ferrum Wave 5b (+`doCreateBiomes` pool) | 5 | `588.2` `[572.1..600.2]` | `725.6` | `104.6` | `29.3` | `3.42` | `5.46` | `8.61` | `12018 (2.39 ms)` | **`413.7`** | **`14 (304)`** | `1397` |
-| Ferrum Wave 6A (flat inline mesh + MRU) | 5 | `639.9` `[611.2..651.1]` | `793.3` | `113.5` | `30.5` | `3.05` | `5.02` | `8.62` | `12007 (2.56 ms)` | `417.2` | **`14 (303)`** | `1579` |
-| Ferrum Wave 6B (+`SmearedPerlin` + `LazyCond`) | 5 | `632.9` `[600.3..657.5]` | `776.8` | `109.1` | `29.6` | `3.04` | `5.30` | `8.36` | `12089 (2.57 ms)` | `423.3` | `15 (320)` | `1463` |
-| **B1. Ferrum Wave 6C (RELEASE, Native AVX2)** | **5** | **`658.6` `[653.3..667.8]`** | **`808.7`** | **`115.3`** | **`31.0`** | **`2.88`** | **`4.82`** | **`8.28`** | **`12102 (2.45 ms)`** | **`426.0`** | `16 (311)` | `1518` |
-| **B2. Ferrum Wave 6C (RELEASE, Java fallback)** | **5** | **`678.7` `[645.6..698.9]`** | **`832.2`** | **`114.5`** | **`30.5`** | **`2.84`** | **`4.77`** | **`8.34`** | **`12081 (2.40 ms)`** | **`430.1`** | `15 (315)` | `1577` |
-| **C. Sodium `0.9.4` only** (`passthrough=true`) | 5 | `549.8` `[510.3..580.7]` | `610.2` | `110.1` | `30.6` | `3.19` | `4.84` | `9.53` | — *(Sodium)* | `627.3` | `18 (318)` | `1497` |
-| Sodium + Ferrum Wave 4 (`critical` FFM) | 5 | `544.3` `[527.1..578.0]` | `600.2` | `109.8` | `29.4` | `3.28` | `4.87` | `9.48` | — *(Sodium)* | `534.7` | `16 (291)` | **`1080`** |
-| Sodium + Ferrum Wave 5b | 5 | `539.7` `[523.4..570.3]` | `608.4` | `107.9` | `30.2` | `3.36` | `4.93` | `9.37` | — *(Sodium)* | **`485.5`** | **`16 (301)`** | `1149` |
-| **D. Sodium + Ferrum Wave 6C (RELEASE)** | **5** | **`561.6` `[555.9..608.1]`** | **`643.0`** | **`115.2`** | **`30.9`** | **`3.10`** | **`4.68`** | **`9.02`** | — *(Sodium)* | **`488.5`** | **`16 (306)`** | `1506` |
-| **E0. 6-Mod Stack only** *(no Ferrum)* | 5 | `542.0` `[509.4..559.4]` | `590.2` | **`120.8`** | **`32.9`** | **`3.17`** | `4.76` | `8.26` | — *(Sodium)* | `556.9` | `15 (271)` | `1363` |
-| 7-Mod Stack + Ferrum W4 (`critical` FFM) | 3 | `543.9` `[528.3..555.8]` | `595.3` | `112.0` | `31.4` | `3.13` | `4.68` | `8.09` | — *(Sodium)* | `556.5` | `15 (275)` *(max 21)* | `1753` |
-| 7-Mod Stack + Ferrum W4 (safepoint-safe) | 3 | `559.5` `[523.8..562.7]` | `624.5` | `117.6` | `32.0` | `3.14` | `4.90` | `8.26` | — *(Sodium)* | `568.6` | `15 (270)` | `1520` |
-| 7-Mod Stack + Ferrum Wave 5b | 5 | `534.3` `[517.8..558.7]` | `585.5` | `118.9` | `32.4` | `3.23` | `4.78` | `8.29` | — *(Sodium)* | `506.6` | **`13 (242)`** | `1382` |
-| **E1. 7-Mod Stack + Ferrum W6C (Native AVX2)** | **5** | `529.1` `[496.0..544.1]` | `584.8` | `117.5` | `30.9` | `3.29` | `4.74` | `8.19` | — *(Sodium)* | `505.3` | **`13 (244)`** | **`1260`** |
-| **E2. 7-Mod Stack + Ferrum W6C (Java fallback)** | **5** | `540.2` `[521.8..548.8]` | **`600.3`** | `114.7` | `30.5` | `3.24` | **`4.67`** | **`8.07`** | — *(Sodium)* | **`503.8`** | **`13 (247)`** | **`1268`** |
+*\*`SecCompiled=0` when Sodium is active because Sodium replaces vanilla's `SectionCompiler` (`SectionCompilerTelemetryMixin` is delegated).*
 
-### Key Client `flight` Findings
-- **Ferrum Wave 6C (Native AVX2) vs Vanilla (`n=5`):** **+28.9% Avg FPS** (`510.8 → 658.6`, spread only `14.5 FPS` `[653.3..667.8]`, zero overlap), **+36.7% Med FPS** (`591.6 → 808.7`), **+22.8% 1% Low** (`93.9 → 115.3`), **+5.8% 0.1% Low** (`29.3 → 31.0`), **-26.0% P95** (`3.89 → 2.88 ms`), **-15.9% P99** (`5.73 → 4.82 ms`), **-7.1% MSPT** (`8.91 → 8.28 ms`), **+198 more sections compiled** (`12,102` vs `11,904`), **-35.5% allocation rate** (`660.3 → 426.0 MiB/s`), and **-27.3% Young GCs** (`22 → 16`, `-64 ms`).
-- **Ferrum Wave 6C (Native AVX2) vs Sodium `0.9.4` standalone (`n=5`):** Beats Sodium `0.9.4+mc26.3` on **every measured metric** in this streaming flight workload: **+19.8% Avg FPS** (`658.6` vs `549.8`, zero overlap), **+32.5% Med FPS** (`808.7` vs `610.2`), **+4.7% 1% Low** (`115.3` vs `110.1`), **+1.3% 0.1% Low** (`31.0` vs `30.6`), **-9.7% P95** (`2.88` vs `3.19 ms`), **-0.4% P99** (`4.82` vs `4.84 ms`), **-13.1% MSPT** (`8.28` vs `9.53 ms`), **-32.1% allocation rate** (`426.0` vs `627.3 MiB/s`), and **-11.1% Young GCs** (`16` vs `18`).
-- **Sodium `0.9.4` + Ferrum Wave 6C (`n=5`):** Improves **on top of Sodium** across every latency, FPS, and allocation metric: **+2.1% Avg FPS** (`549.8 → 561.6`, floor `+45.6 FPS` from `510.3 → 555.9`, peak `608.1`), **+5.4% Med FPS** (`610.2 → 643.0`), **+4.6% 1% Low** (`110.1 → 115.2`), **+1.0% 0.1% Low**, **-2.8% P95**, **-3.3% P99** (`4.84 → 4.68 ms`), **-5.4% MSPT** (`9.53 → 9.02 ms`), **-22.1% allocation rate** (`627.3 → 488.5 MiB/s`), and **-11.1% Young GCs** (`18 → 16`).
-- **Native AVX2 vs Pure-Java Fallback (65W PPT Empirical Trade-Off, ADR-017):** On the 65W AMD Ryzen 5 5600G client, running 256-bit AVX2 across 10 background worldgen workers pulls extra package power and trims single-core OpenGL Render-thread boost by ~2–3%:
-  - Standalone `flight` (`n=5`): `JAVA_FAST` (`-Dferrum.native=false`) hits **`678.7 FPS` (+32.9% vs Vanilla, `MedFPS 832.2` +40.7%, peak `698.9`)** vs Native AVX2 **`658.6 FPS`**, while Native AVX2 wins on `1% low` (`115.3` vs `114.5`), `0.1% low` (`31.0` vs `30.5`), `MSPT` (`8.28` vs `8.34 ms`), sections compiled (`12,102` vs `12,081`), allocation (`426.0` vs `430.1 MiB/s`), heap (`1,518` vs `1,577 MiB`), and trial-to-trial stability (`14.5 FPS` vs `53.3 FPS` spread).
-  - 7-mod stack `flight` (`n=5`): `JAVA_FAST` lifts `AvgFPS` from `529.1 → 540.2` (matching 6-mod `542.0`, floor `+12.4 FPS` `509.4 → 521.8`) and beats the 6-mod stack on **`MedFPS` (`600.3` vs `590.2`, +1.7%)**, **`P99` (`4.67` vs `4.76 ms`)**, **`MSPT` (`8.07` vs `8.26 ms`, -2.3%)**, **`Alloc` (`503.8` vs `556.9 MiB/s`, -9.5%)**, **`GC` (`13 (247 ms)` vs `15 (271 ms)`, -13.3%)**, and **`Heap` (`1,268` vs `1,363 MiB`, -7.0%)**.
-  - Dedicated server `ChunkGen` (`n=5`, no Render thread competing for 1T boost): Native AVX2 is consistently faster (`665.2 ms` vs `683.3 ms` in Wave 6C; `716.1 ms` vs `756.1 ms` in Wave 4).
+### Same-Session Paired A/B Deltas (`0.2.0-alpha.1` `4b78ae8`)
+- **Ferrum `flight` vs Vanilla `flight` (`n=5`):** **+41.0% AvgFPS** (`+214.6 FPS`, non-overlapping `[728.4..747.3]` vs `[511.3..533.1]`), **+37.4% MedFPS**, **+44.1% 1% Low** (`90.2 → 130.0`), **+23.4% 0.1% Low**, **-39.1% P95**, **-27.0% P99**, **-4.0% MSPT**, **-57.3% Alloc** (`-386.2 MiB/s`), **-50.0% GC count** (`28 → 14`), **-31.2% GC time** (`449 → 309 ms`), **-20.5% end heap**.
+- **Ferrum `flight` vs Sodium `0.9.4` standalone `flight` (`n=5`):** **+31.1% AvgFPS** (`+175.1 FPS`, non-overlapping), **+20.7% 1% Low**, **-54.3% Alloc** (`-342.1 MiB/s`), **-36.4% GC count**.
+- **`Sodium + Ferrum` `flight` vs Sodium only `flight` (`n=5`):** **+6.7% AvgFPS** (`+37.7 FPS`, non-overlapping `[587.0..606.1]` vs `[546.3..565.7]`), **+7.5% MedFPS**, **+6.3% 1% Low**, **-6.4% P95**, **-7.0% MSPT** (`9.41 → 8.75 ms`), **-43.2% Alloc** (`-272.5 MiB/s`), **-36.4% GC count** (`22 → 14`), **-28.0% GC time** (`400 → 288 ms`), **-35.2% end heap** (`1,242 → 805 MiB`).
+- **7-Mod Stack + Ferrum vs 6-Mod Stack (`n=5`):** **+6.7% 1% Low** (`114.2 → 121.9`), **-1.3% P99** (`4.62 → 4.56 ms`), **-34.6% Alloc** (`-191.7 MiB/s`), **-30.0% GC count** (`20 → 14`), **-24.4% GC time** (`352 → 266 ms`). Median `AvgFPS` was `564.2` vs `572.2` (`-1.4%`, ranges heavily overlapping `[527.6..576.8]` vs `[553.0..579.2]`; trials 1–5 of 7-mod were `527.6, 564.2, 576.8, 571.9, 560.6` vs 6-mod `569.8, 575.6, 579.2, 553.0, 572.2`), making average FPS effectively parity/inconclusive under Sodium's ~560 FPS async-cull pacing while allocation, GC overhead, and 1% low frametimes improve decisively.
+- **Client Boost Guard (`AUTO` vs `FORCE_NATIVE` vs Java Fallback):** `AUTO` (`737.8 FPS`, `1% 130.0`, `P95 2.34 ms`, `P99 4.37 ms`) matches `-Dferrum.native=false` (`740.8 FPS`, `1% 130.0`, `P95 2.39 ms`, `P99 4.48 ms`) while beating `FORCE_NATIVE` (`720.1 FPS`, `1% 123.2`, `P95 2.53 ms`, `P99 4.71 ms`) by **+17.7 FPS (+2.5%)** and **+6.8 FPS 1% low (+5.5%)**, confirming that `clientBoostGuard` eliminates 65W PPT AVX2 boost-clock draw during active 3D rendering while keeping AVX2 active for world load and dedicated servers.
 
-## 2. Client `sweep` Scenario (10s warmup + 20s measured 360° camera orbit, medians)
+### Pre- vs Post-`MaterialDensityBufferPool` Resizable Reuse (`91cfbd4` → `4b78ae8`, `n=5`)
+- `gen2_ferrum_flight`: `720.5 → 737.8 FPS` (`+17.3 FPS`), `1% 122.8 → 130.0`, `Alloc 311.8 → 288.1 MiB/s` (`-23.7 MiB/s`), `GC 17 → 14`.
+- `gen2_sodium_ferrum_flight`: `588.0 → 600.4 FPS` (`+12.4 FPS`), `Alloc 386.3 → 357.7 MiB/s` (`-28.6 MiB/s`), `GC 16 → 14`.
+- `gen2_7mod_flight`: `553.4 → 564.2 FPS` (`+10.8 FPS`), `1% 113.0 → 121.9`, `Alloc 394.8 → 362.9 MiB/s` (`-31.9 MiB/s`), `GC 16 (300 ms) → 14 (266 ms)`.
+- `gen2_ded_avx2`: `Alloc 199 → 175 MiB/trial` (`-24 MiB/trial`).
 
-| Configuration | `n` | Avg FPS `[min..max]` | Med FPS | 1% Low | 0.1% Low | P95 ms | P99 ms | MSPT | Sec Compiled (avg) | Alloc MiB/s | Young GC (ms) | Heap MiB |
-|---|---:|---|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|
-| **A. Vanilla** (`passthrough=true`) | 5 | `893.8` `[889.5..905.2]` | `1040.6` | `172.7` | `50.3` | `2.10` | `3.19` | `4.85` | `1758 (5.16 ms)` | `379.5` | `9 (137)` | `1253` |
-| Ferrum Wave 1 (render only) | 3 | `936.7` `[935.6..941.3]` | `1059.1` | `186.7` | `53.7` | `1.84` | `2.91` | `4.79` | `1782 (5.26 ms)` | `296.2` | `7 (119)` | `1568` |
-| Ferrum Wave 4 (`critical` FFM) | 5 | `936.5` `[929.3..938.9]` | `1063.6` | `177.9` | `49.7` | `1.91` | `2.89` | `4.95` | `1706 (4.51 ms)` | `205.4` | `7 (125)` | **`833`** |
-| Ferrum Wave 5b | 5 | `937.6` `[906.4..941.7]` | `1062.9` | `182.8` | `51.9` | `1.91` | `2.79` | `4.79` | `1701 (4.54 ms)` | `182.1` | `6 (111)` | `947` |
-| Ferrum Wave 6A (flat inline mesh + MRU) | 5 | `942.2` `[906.5..964.2]` | **`1068.1`** | `177.6` | `51.6` | `1.86` | `2.87` | `4.92` | `1801 (4.84 ms)` | `185.6` | `6 (125)` | `837` |
-| **B1. Ferrum Wave 6C (RELEASE, Native AVX2)** | **5** | **`962.7` `[944.9..971.0]`** | `1065.4` | **`199.1`** | **`55.4`** | **`1.73`** | **`2.68`** | **`4.55`** | **`1683 (4.24 ms)`** | **`179.3`** | **`6 (109)`** | `977` |
-| **C. Sodium `0.9.4` only** (`passthrough=true`) | 5 | `877.1` `[867.0..886.5]` | `1014.8` | `174.3` | `46.1` | `2.04` | `3.22` | `5.26` | — *(Sodium)* | `292.8` | `8 (136)` | **`828`** |
-| Sodium + Ferrum Wave 4 | 5 | `875.0` `[864.4..887.7]` | `1024.8` | `176.5` | `48.6` | `2.07` | `3.20` | `5.32` | — *(Sodium)* | `246.8` | `7 (118)` | `1207` |
-| **D. Sodium + Ferrum Wave 6C (RELEASE)** | **5** | **`920.3` `[883.6..931.0]`** | **`1050.0`** | **`185.8`** | **`49.9`** | **`1.92`** | **`2.84`** | **`5.16`** | — *(Sodium)* | **`224.5`** | **`7 (123)`** | `1442` |
+### Progression vs `0.1.0-alpha.1` (`56d5730` → `4b78ae8`, `n=5` Medians)
+*(Note: `0.1.0-alpha.1` and `0.2.0-alpha.1` were captured on separate dates/sessions; same-session deltas above are authoritative for A/B isolation.)*
 
-- **Ferrum Wave 6C vs Vanilla `sweep` (`n=5`):** **+7.7% Avg FPS** (`893.8 → 962.7`, zero range overlap), **+15.3% 1% Low** (`172.7 → 199.1`), **+10.1% 0.1% Low** (`50.3 → 55.4`), **-17.6% P95**, **-16.0% P99** (`3.19 → 2.68 ms`), **-6.2% MSPT**, **-17.8% section compile latency**, **-52.8% allocation rate** (`379.5 → 179.3 MiB/s`), **-33.3% Young GCs** (`9 → 6`, `-20.4%` pause), **-22.0% heap**.
-- **Sodium + Ferrum Wave 6C vs Sodium-only `sweep` (`n=5`):** **+4.9% Avg FPS** (`877.1 → 920.3`), **+3.5% Med FPS** (`1014.8 → 1050.0`), **+6.6% 1% Low** (`174.3 → 185.8`), **+8.2% 0.1% Low**, **-5.9% P95**, **-11.8% P99** (`3.22 → 2.84 ms`), **-23.3% allocation rate** (`292.8 → 224.5 MiB/s`), **-12.5% Young GCs** (`8 → 7`).
+| Workload (`n=5`) | `0.1.0-alpha.1` (`56d5730`) | `0.2.0-alpha.1` (`4b78ae8` / `91cfbd4`) | Gen 2 Delta |
+|---|---:|---:|---|
+| Ferrum `flight` Avg FPS / 1% Low | `658.6` / `115.3` *(AVX2)* · `678.7` / `114.5` *(fb)* | **`737.8` / `130.0`** *(`AUTO`)* | **+12.0% FPS / +12.7% 1% low** *(vs AVX2)* |
+| Ferrum `flight` Alloc / GC | `426.0 MiB/s` · `16 (311 ms)` | **`288.1 MiB/s` · `14 (309 ms)`** | **-32.4% alloc (`-137.9 MiB/s`)** |
+| Ferrum `sweep` Avg FPS / 1% Low / Alloc | `962.7` / `199.1` / `179.3 MiB/s` | **`994.4` / `225.8` / `115.9 MiB/s`** | **+3.3% FPS / +13.4% 1% / -35.4% alloc** |
+| `Sodium + Ferrum` `flight` Avg FPS / Alloc | `561.6` (`+2.1%` vs Sodium) / `488.5 MiB/s` | **`600.4` (`+6.7%` vs Sodium) / `357.7 MiB/s`** | **+6.9% FPS / -26.8% alloc** |
+| `Sodium + Ferrum` `sweep` Avg FPS / 1% / Alloc | `920.3` / `185.8` / `224.5 MiB/s` | **`948.8` / `219.9` / `170.7 MiB/s`** | **+3.1% FPS / +18.4% 1% / -24.0% alloc** |
+| 7-Mod `flight` Avg FPS / 1% / Alloc | `529.1` *(AVX2)* / `540.2` *(fb)* · `503.8 MiB/s` | **`564.2` / `121.9` / `362.9 MiB/s`** | **+6.6% vs AVX2 / -28.0% alloc** |
+| Server `ChunkGen` / `Alloc` per trial | `665.2 ms` / `250 MiB` | **`659.0 ms` / `175 MiB`** | **-0.9% gen / -30.0% alloc** |
+| Multi-Dim Stress `Alloc` / `End Heap` | `961 MiB` / `406 MiB` | **`852 MiB` / `308 MiB`** | **-11.3% alloc / -24.1% heap** |
 
-## 3. Dedicated Server Benchmark (2 warmups + 5 measured trials, seed `20260401`, medians)
+---
 
-Exact checksums matched on **every single run**: `Shapes = 895000`, `BiomeLocal = 1640186`, `BiomeSweep = 799536` (327,680 unique 3D biome coordinates across 5 trials).
+## 2. Dedicated Server Deterministic Suite (`n=5` Medians, After 2 Warmups)
 
-| Configuration | `n` | ChunkGen ms | Lookup ms | BlkUpd ms | Shapes ms | BiomeLocal ms | BiomeSweep ms | Entity ms | Alloc MiB/trial |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Vanilla** (`vanilla_base`) | 5 | `700.6` | `7.54` | `77.9` | `208.43` | `20.50` | `13.89` | `101.9` | `639` |
-| Ferrum W4 (`ferrum_final_server`) | 5 | `720.9` | `4.20` | `82.8` | `35.21` | **`8.11`** | **`7.00`** | `73.5` | `339` |
-| Ferrum W4 (Java fb) | 5 | `756.1` | `4.67` | `78.2` | `29.59` | `8.69` | `7.66` | `116.3` | `358` |
-| Ferrum W4 (safepoint-safe) | 5 | `716.1` | `6.69` | `86.7` | `36.73` | `8.20` | `7.53` | `131.4` | `367` |
-| Ferrum Wave 5 | 5 | `736.7` | `4.07` | `75.2` | `39.29` | `8.38` | `7.13` | `78.3` | `293` |
-| Ferrum Wave 5b | 5 | `756.0` | `7.97` | `84.4` | `32.89` | `8.29` | `7.14` | `110.0` | `303` |
-| Ferrum Wave 6B | 5 | `683.1` | **`3.95`** | `93.0` | `47.67` | `8.53` | `7.11` | `82.9` | `296` |
-| **Ferrum Wave 6C (RELEASE, Native AVX2)** | **5** | **`665.2`** | **`3.96`** | **`72.1`** | **`14.58`** | `8.30` | `7.16` | **`69.2`** | **`250`** |
-| **Ferrum Wave 6C (RELEASE, Java fb)** | **5** | `683.3` | `4.71` | `73.0` | `26.20` | `8.38` | `7.17` | `98.3` | **`247`** |
-| `lithium + ferritecore + ferrum` (W4 compat) | 2 | `1057.6` | `5.22` | `135.2` | `228.74` *(Lithium)* | `20.07` *(Lithium)* | `13.63` *(Lithium)* | `92.7` | `506` |
-| `lithium + ferritecore + ferrum` (W6C compat) | 2 | `1099.9` | `6.20` | `126.3` | `208.36` *(Lithium)* | `20.04` *(Lithium)* | `13.54` *(Lithium)* | `96.9` | **`455`** |
+All four configurations reproduced **exact identical checksums** across every trial: `Shapes=895000`, `BiomeLocal=1640186`, `BiomeSweep=799536`.
 
-- **Wave 6C vs Vanilla Server (`n=5`):** `ChunkGen` **`-5.1%`** (`700.6 → 665.2 ms`, trial 4 `603.1 ms`), `ChunkLookup` **`1.90×`**, `BlkUpd` **`-7.4%`**, `Shapes` **`14.30×` (`-93.0%`, `208.43 → 14.58 ms`, trial 1 `5.97 ms`)**, `BiomeLocal` **`2.47×`**, `BiomeSweep` **`1.94×`**, `Entity` **`1.47×` (`101.9 → 69.2 ms`)**, `AllocMed` **`-60.9%` (`639 → 250 MiB/trial`; `0` GCs on 4 of 5 trials)**.
+| Configuration | Commit | ChunkGen (ms) | Lookup (ms) | BlockUpd (ms) | Shapes (ms) | BiomeLocal (ms) | BiomeSweep (ms) | Entity (ms) | Alloc / Trial (MiB) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Vanilla** *(passthrough)* | `91cfbd4` | `731.4` | `4.81` | `75.0` | `195.10` | `19.94` | `13.47` | `70.5` | `594` |
+| **Ferrum AVX2 (ABI v3)** | `4b78ae8` | **`659.0`** (`-9.9%`) | **`4.07`** (`1.18×`) | `76.1` | **`22.99`** (`8.49×`) | **`8.60`** (`2.32×`) | **`7.16`** (`1.88×`) | `75.2` | **`175`** (`-70.5%`) |
+| **Ferrum Java fallback** | `91cfbd4` | `706.0` (`-3.5%`) | `4.69` (`1.03×`) | `76.4` | **`18.10`** (`10.78×`) | **`8.49`** (`2.35×`) | **`7.20`** (`1.87×`) | `123.6`* | `210` (`-64.6%`) |
+| **Lithium + FerriteCore + Ferrum** | `91cfbd4` | **`665.4`** (`-9.0%`) | **`2.75`** (`1.75×`) | `105.2` | `193.99` *(Lithium)* | **`8.33`** (`2.39×`) | **`7.19`** (`1.87×`) | `71.9` | `378` (`-36.4%`) |
 
-## 4. Multi-Dimension Stress & Save/Reload Suite (`ServerStressSuite`, cold JVM, seed `20260401`)
+- *Note on `Entity` variance:* Dedicated server `Entity` runs without per-trial GC clearing and occasionally reflects a transient Young GC/scheduler pause (on `91cfbd4`, `gen2_ded_avx2` had a median of `111.4 ms` due to a Trial 3 outlier of `397.1 ms`, which cleared on the `4b78ae8` rerun at `75.2 ms`; `gen2_ded_javafb` on `91cfbd4` showed `123.6 ms` and `blk=105.2 ms` on `lit_fer_ferrum` reflects Lithium+FerriteCore's `setBlock` path).
+- *Note on `AdaptiveExecutionEngine` (dedicated server):* All three buckets promoted cleanly to `NATIVE_SIMD` with `0` rollbacks (`SMALL j=23,302 ns / n=12,563 ns`, `MED j=39,217 ns / n=16,961 ns`, `LARGE j=46,969 ns / n=23,789 ns`), driving `ChunkGen` `-6.7%` faster than pure-Java fallback (`659.0` vs `706.0 ms`).
+- *Note on `worldGenHash`:* Cross-version trial parity was verified against `0.1.0-alpha.1` CSVs (`ab8b2d9e76da9ec4` matched across `gen2_ded_avx2`, `gen2_ded_javafb`, and `alpha.1` Java fb; `86ac874ccbc7359f` matched `gen2_ded_lit_fer_ferrum` and `alpha.1 ferrum_w5`; `7fb83e5cf7408e0f` matched `gen2_ded_vanilla` and `alpha.1 ferrum_nopin`). Per-trial variation in raw `worldGenHash` is vanilla async `Worker-Main` neighbor-decoration completion order.
 
-Workload: `100` Overworld + `25` Nether + `25` End chunks (`150` total), cross-dimension biome cache isolation & re-query after dimension hop, `2,048` cascading block updates + `16` live power-4.0 TNT explosions, `500` `ArmorStand` entities × `40` ticks (`20,000` entity ticks + collision sweeps), and full 3-dimension sentinel save/reload verification.
+---
 
-| Run | OW (100) | Nether (25) | End (25) | Cross-Dim Biome Hash | Expl + 2,048 Updates (cleared) | 500 Ent × 40t | Alloc MiB | GC (ms) | Heap MiB |
-|---|---:|---:|---:|---|---:|---:|---:|---:|---:|
-| `vanilla_stress` | `3066.4 ms` | `883.5 ms` | `256.8 ms` | `996be3adb12f17ad` | `167.5 ms` (`259`) | `949.2 ms` (`500/500`) | `1197` | `+1 (46)` | `664` |
-| `ferrum_w5b_stress` | `3292.6 ms` | `839.7 ms` | `212.4 ms` | `996be3adb12f17ad` | `153.1 ms` (`257`) | `989.9 ms` (`500/500`) | `967` | `+1 (50)` | `431` |
-| **`ferrum_w6c_stress`** | **`3013.7 ms`** | **`806.6 ms`** | **`203.5 ms`** | **`996be3adb12f17ad`** | `164.5 ms` (`237`) | `996.2 ms` (`500/500`) | **`961`** (`-19.7%`) | `+1 (49)` | **`406`** (`-38.9%`) |
-| **`ferrum_w6c_stress_reload`** | `898.0 ms` *(disk)* | `94.1 ms` | `82.5 ms` | **`996be3adb12f17ad`** | `157.8 ms` (`255`) | `834.7 ms` (`500/500`) | `473` | **`+0 (0)`** | `717` |
-| **`ded_w6c_lithium_ferrite_ferrum`** | **`2822.0 ms`** | **`805.6 ms`** | **`238.9 ms`** | **`996be3adb12f17ad`** | **`112.4 ms`** (`260`) | **`855.6 ms`** (`500/500`) | **`1042`** (`-12.9%`) | **`+1 (42)`** | **`559`** (`-15.8%`) |
+## 3. Multi-Dimension Stress & Persistence Suite (`91cfbd4`)
 
-- Cross-JVM 3-dimension biome hash **`996be3adb12f17ad`** matched **bit-for-bit across every JVM run** (`DimBiomeIso=true`).
-- `ferrum_w6c_stress_reload` confirmed persisted `DIAMOND_BLOCK` (Overworld), `GOLD_BLOCK` (Nether), and `EMERALD_BLOCK` (End) sentinels after cold restart.
+Workload: `100` Overworld + `25` Nether + `25` End chunks, cross-dimension biome cache isolation hash, `2,048` cascading block updates, `16` TNT explosions, `500` entities ticked `40` times, and 3-dimension sentinel save/reload verification.
 
-## 5. Isolated Synthetic Noise Microbenchmarks (Separate from Gameplay)
-All verified **0-ULP bit-exact** (`Float.floatToRawIntBits`) inside JUnit differential tests:
-- `PerlinStack 5×49×5×8`: Vanilla `147.8–152.8 µs` | Ferrum `JAVA_FAST` `69.1–71.6 µs` (**2.11×–2.20×**) | Ferrum Rust AVX2 (non-FMA, safepoint-safe) **`33.6–36.8 µs`** (**4.02×–4.51×** vs Vanilla, **1.89×–2.08×** vs `JAVA_FAST`).
-- `SmearedPerlin 5×49×5`: Vanilla `21.75 µs` | Ferrum `JAVA_FAST` **`10.47 µs`** (**2.08×** vs Vanilla).
+| Run | OW / Nether / End (ms) | Biome Isolation | Explosions (ms / cleared) | Entities Verified (ms) | Save / Sentinel | Alloc Delta | GC Delta | End Heap |
+|---|---:|---|---:|---:|---|---:|---:|---:|
+| `gen2_stress` | `2960.09` / `838.87` / `190.33` | `true` (`996be3adb12f17ad`) | `152.58 ms` (`258` blocks) | `500/500` finite (`982.47 ms`) | `true` (`9109a324969a39a9`) | **`852 MiB`** | `+1 (+55 ms)` | **`308 MiB`** |
+| `gen2_stress_reload` | `860.94` / `97.08` / `80.52` | `true` (`996be3adb12f17ad`) | `160.32 ms` (`247` blocks) | `500/500` finite (`763.82 ms`) | `true` (`6f16223e714e24da`) | `448 MiB` | `+0 (+0 ms)` | `697 MiB` |
 
-## 6. JFR Profile Evolution (Client `flight`)
-- `LevelRenderer.extractSectionDrawGroups` CPU: `2.94%` (`241` samples at Wave 5) → **`1.51%`** (`128` samples at Wave 6B even at `640.3 FPS` = **`-53%` per-frame CPU**).
-- `GradientNoise.permute` CPU: `4.40%` (Vanilla) → `1.81%` (Wave 5) → **eliminated** from top 23 in Wave 6B (`SmearedPerlinNoise`).
-- `PalettedContainer.reencodeContents` alloc: `7.69%` → **eliminated**.
-- `XoroshiroRandomSource.<init>` + `.at` alloc: `5.40% + 2.01% = 7.41%` → **eliminated**.
-- `LevelRenderer` / `getRenderSectionSlice` / `ChunkSectionLayer.values()` alloc: `7.88%` → **eliminated**.
-- `Aquifer` `MutableDouble` alloc: `1.58%` → **eliminated**.
-- `Climate$TargetPoint.toParameterArray()` alloc: `1.45%` → **eliminated**.
-- `Shapes.wrapMethod...faceShapeOccludes` varargs boxing alloc: `1.14%` (surfaced by post-W6B JFR) → **eliminated** in Wave 6C (`Shapes` server `32.89 → 14.58 ms`).
-- `DensityBuffer.<init>(int)` alloc: `11.42%` of `660.3 MiB/s` (`~75 MiB/s`) → `5.80%` (remaining samples occurred strictly during pre-measurement pool warm-up).
+---
 
-## 7. Rejected Experiments (Reverted via Ablation)
-- **`SimpleBitStorageMemoryMixin`:** Branching/branchless magic-multiplier replacement regressed `Entity` (`102.0 ms` off vs `119.4–143.0 ms` on). Deleted.
-- **`ClimateRTreeNodeBiomeMixin`:** Flattening 14 `long` parameter bounds inline (`+112 B`/node) regressed `ChunkGen` (`724.3 ms` off vs `753.5 ms` on). Deleted.
-- **`Linker.Option.critical(true)` heap pinning in `NativeBridge`:** Produced a `21`-GC JEP 423 Eden-pinning spike on the 7-mod stack and inflated flight heap by `+315 MiB`. Replaced with safepoint-safe per-thread off-heap scratch buffers (ADR-010).
+## 4. Exploratory Probes & JFR Verification (Excluded from Release `run/reports/`)
+- **7-Mod `compat.strictDelegate=true` ablation (`n=3`, `91cfbd4`):** `561.2 FPS` `[527.6..567.8]`, `MedFPS 632.5`, `MSPT 8.51 ms`, `Alloc 410.1 MiB/s`, `GC 16 (295 ms)` — keeping verified-disjoint biome and `PalettedContainer` mixins active (`compat.strictDelegate=false`) delivered lower `MSPT` (`8.14` pre-fix / `8.02` post-fix) and lower `Alloc` (`394.8` pre-fix / `362.9` post-fix).
+- **Paired 6-Mod vs 7-Mod 30s JFR (`gen2_6mod.jfr` → `gen2_7mod.jfr` → `gen2_7mod_postfix.jfr`):**
+  - Total sampled allocations: `11,036 MiB` (6-mod) → `8,328 MiB` (`91cfbd4` 7-mod) → **`7,860 MiB`** (`4b78ae8` 7-mod, **`-28.8%`**).
+  - Light snapshot cloning (`Long2ObjectOpenHashMap.clone` + `Long2IntOpenHashMap.clone` vs `ColumnShardedLightTable.buildShard`): `1,285 MiB` (11.6%) → **`99 MiB`** (1.2%, **`13.0×` reduction**; `75 MiB` / `1.0%` post-fix).
+  - `MaterialDensityBufferPool.borrowIfScoped` (`OreVeinRule.compile` weighted `jdk.ObjectAllocationSample`): `1,177.6 MiB` (`471` samples, exact-size `91cfbd4`) → **`14.6 MiB`** (`11` warmup samples, best-fit resizable `4b78ae8`, **`-98.8%` / `80.7×` reduction**).
+  - `OreFeature.doPlace` allocation (`108 MiB` in 6-mod), `DensityVolume.indexOfBlock` CPU (`32` samples), and `DataLayerStorageMap.getLayer` CPU (`32` samples): dropped out of top sampled sites completely.
+  - `PalettedContainer.get` worker+server CPU: `131` samples (`7.3%`) → **`79` samples (`4.7%`, `-39.7%`)** alongside Lithium's `LithiumHashPalette`.
+- **Rejected Experiment — 12-field (`+48 B`) `RenderSection` inline slice snapshot:** Exploratory standalone `flight` (with JFR attached) regressed `705.2 → 666.4 FPS` (`-5.5%`) because `+48 B × 26,136` `ViewArea` sections added `+1.25 MiB` of cache footprint; reverted to the single 4-byte volatile `ferrum$directMesh` mirror (see `ADR-019`).
+
+---
+
+## 5. Isolated Synthetic Microbenchmarks (Not End-to-End Gameplay)
+Captured during `./gradlew test` (`NativeAndNoiseDifferentialTest` and `SmearedPerlinDifferentialTest`, 0-ULP verified):
+- `PerlinStack` (`5×49×5×8`): Vanilla `148.7 µs` | JavaFast `68.8 µs` (**2.16×**) | Rust AVX2 ABI v3 `32.9 µs` (**4.52× vs vanilla**, **2.09× vs JavaFast**).
+- `SmearedPerlin` (`5×49×5`): Vanilla `21.63 µs` | JavaFast `10.49 µs` (**2.06×**).
