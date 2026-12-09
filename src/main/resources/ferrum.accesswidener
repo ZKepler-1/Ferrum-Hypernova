@@ -1,0 +1,7 @@
+accessWidener v2 official
+accessible class net/minecraft/client/renderer/LevelRenderer$ChunkDrawGroup
+accessible method net/minecraft/client/renderer/LevelRenderer$ChunkDrawGroup <init> (Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;Lcom/mojang/renderpearl/api/pipeline/IndexType;Ljava/util/List;)V
+accessible field net/minecraft/client/renderer/LevelRenderer$ChunkDrawGroup draws Ljava/util/List;
+accessible class net/minecraft/client/renderer/chunk/SectionRenderDispatcher$SectionUberBuffers
+accessible field net/minecraft/client/renderer/chunk/SectionRenderDispatcher$SectionUberBuffers vertexBuffer Lcom/mojang/blaze3d/vertex/UberGpuBuffer;
+accessible field net/minecraft/client/renderer/chunk/SectionRenderDispatcher$SectionUberBuffers indexBuffer Lcom/mojang/blaze3d/vertex/UberGpuBuffer;

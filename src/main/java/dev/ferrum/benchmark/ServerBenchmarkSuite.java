@@ -39,6 +39,7 @@ public final class ServerBenchmarkSuite {
             int trial,
             double chunkGenMs,
             double chunkGenPerSec,
+            long worldGenHash,
             double chunkLookupMs,
             double blockUpdateMs,
             double shapeQueryMs,
@@ -70,6 +71,7 @@ public final class ServerBenchmarkSuite {
             double medBiomeSweepMs,
             double medEntityTickMs,
             long medAllocMiB,
+            long worldGenHash,
             int shapeChecksum,
             int biomeChecksum,
             int biomeSweepChecksum,
@@ -78,11 +80,11 @@ public final class ServerBenchmarkSuite {
         public String formatSummary() {
             return String.format(Locale.ROOT,
                     "[Ferrum ServerBench:%s | trials=%d | passthrough=%s | seed=%d] " +
-                            "ChunkGen=%.1fms | ChunkLookup=%.2fms | BlkUpd=%.1fms | " +
+                            "ChunkGen=%.1fms(wgHash=%016x) | ChunkLookup=%.2fms | BlkUpd=%.1fms | " +
                             "Shapes=%.2fms(chk=%d) | BiomeLocal=%.2fms(chk=%d) | BiomeSweep=%.2fms(chk=%d) | " +
                             "Entity=%.1fms(chk=%d) | AllocMed=%d MiB",
                     label, trials, passthrough, seed,
-                    medChunkGenMs, medChunkLookupMs, medBlockUpdateMs,
+                    medChunkGenMs, worldGenHash, medChunkLookupMs, medBlockUpdateMs,
                     medShapeQueryMs, shapeChecksum,
                     medBiomeQueryMs, biomeChecksum,
                     medBiomeSweepMs, biomeSweepChecksum,
@@ -95,18 +97,21 @@ public final class ServerBenchmarkSuite {
     private ServerBenchmarkSuite() {}
 
     public static SuiteReport run(ServerLevel level, Path reportsDir, String label, int trials) {
-        LOGGER.info("[Ferrum/Bench] Starting server benchmark '{}' ({} measured trials + 1 warmup)...", label, trials);
+        LOGGER.info("[Ferrum/Bench] Starting server benchmark '{}' ({} measured trials + 2 warmups)...", label, trials);
 
-        // Warmup pass on distinct coordinates so JIT compiles hot paths before trial 1.
-        executeTrial(level, 0, true);
+        // Two warmup passes on disjoint coordinates so C2 compiles hot paths before trial 1.
+        executeTrial(level, -2, true);
+        executeTrial(level, -1, true);
 
         List<TrialResult> list = new ArrayList<>(trials);
+        long combinedWgHash = 0xcbf29ce484222325L;
         for (int t = 1; t <= trials; t++) {
             TrialResult r = executeTrial(level, t, false);
             list.add(r);
+            combinedWgHash = (combinedWgHash ^ r.worldGenHash()) * 0x100000001b3L;
             LOGGER.info(String.format(Locale.ROOT,
-                    "[Ferrum/Bench:%s] trial %d/%d: gen=%.1fms lookup=%.2fms blk=%.1fms shape=%.2fms biomeL=%.2fms biomeS=%.2fms ent=%.1fms alloc=%dMiB gc=+%d(+%dms)",
-                    label, t, trials, r.chunkGenMs(), r.chunkLookupMs(), r.blockUpdateMs(),
+                    "[Ferrum/Bench:%s] trial %d/%d: gen=%.1fms(wg=%08x) lookup=%.2fms blk=%.1fms shape=%.2fms biomeL=%.2fms biomeS=%.2fms ent=%.1fms alloc=%dMiB gc=+%d(+%dms)",
+                    label, t, trials, r.chunkGenMs(), (int) r.worldGenHash(), r.chunkLookupMs(), r.blockUpdateMs(),
                     r.shapeQueryMs(), r.biomeQueryMs(), r.biomeSweepMs(), r.entityTickMs(),
                     r.allocDeltaBytes() / (1024L * 1024L), r.gcCountDelta(), r.gcTimeDeltaMs()));
         }
@@ -130,6 +135,7 @@ public final class ServerBenchmarkSuite {
                 median(list.stream().mapToDouble(TrialResult::biomeSweepMs).toArray()),
                 median(list.stream().mapToDouble(TrialResult::entityTickMs).toArray()),
                 Math.round(median(list.stream().mapToDouble(r -> r.allocDeltaBytes() / (1024.0 * 1024.0)).toArray())),
+                combinedWgHash,
                 first.shapeChecksum(),
                 first.biomeChecksum(),
                 first.biomeSweepChecksum(),
@@ -145,8 +151,8 @@ public final class ServerBenchmarkSuite {
 
         // 1. Fresh chunk generation (5x5 = 25 chunks per trial at deterministic disjoint bands)
         int grid = warmup ? 3 : 5;
-        int baseCx = 120 + trialIndex * 16;
-        int baseCz = 120;
+        int baseCx = 160 + trialIndex * 16;
+        int baseCz = 160;
         long t0 = System.nanoTime();
         for (int dx = 0; dx < grid; dx++) {
             for (int dz = 0; dz < grid; dz++) {
@@ -155,6 +161,32 @@ public final class ServerBenchmarkSuite {
         }
         double chunkGenMs = (System.nanoTime() - t0) / 1_000_000.0;
         double chunkGenPerSec = chunkGenMs > 0 ? (grid * grid * 1000.0) / chunkGenMs : 0.0;
+
+        // Worldgen determinism fingerprint over generated chunks (blocks + biomes + heightmap, outside timer)
+        long wgHash = 0xcbf29ce484222325L;
+        if (!warmup) {
+            BlockPos.MutableBlockPos hPos = new BlockPos.MutableBlockPos();
+            for (int dx = 0; dx < grid; dx++) {
+                for (int dz = 0; dz < grid; dz++) {
+                    LevelChunk chunk = level.getChunk(baseCx + dx, baseCz + dz);
+                    int cx0 = (baseCx + dx) << 4;
+                    int cz0 = (baseCz + dz) << 4;
+                    for (int lx = 0; lx < 16; lx += 4) {
+                        for (int lz = 0; lz < 16; lz += 4) {
+                            int topY = chunk.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, lx, lz);
+                            wgHash = (wgHash ^ topY) * 0x100000001b3L;
+                            for (int y = -48; y <= 112; y += 16) {
+                                hPos.set(cx0 + lx, y, cz0 + lz);
+                                int bid = net.minecraft.world.level.block.Block.getId(chunk.getBlockState(hPos));
+                                wgHash = (wgHash ^ bid) * 0x100000001b3L;
+                            }
+                            hPos.set(cx0 + lx, 64, cz0 + lz);
+                            wgHash = (wgHash ^ level.getBiome(hPos).getRegisteredName().hashCode()) * 0x100000001b3L;
+                        }
+                    }
+                }
+            }
+        }
 
         // 2. Repeated loaded chunk lookups (50,000 hits across the 5x5 region)
         long tLookup = System.nanoTime();
@@ -217,13 +249,13 @@ public final class ServerBenchmarkSuite {
         }
         double shapeQueryMs = (System.nanoTime() - tShape) / 1_000_000.0;
 
-        // 5a. Localized biome queries (repeated lookups across a 16x16x2 slice, like client tinting/mob spawning)
+        // 5a. Localized biome queries (repeated lookups across a loaded 16x16x2 slice, like tinting/mob spawning)
         int biomeIters = warmup ? 20_000 : 120_000;
         int biomeChk = 0;
         long tBiome = System.nanoTime();
         for (int i = 0; i < biomeIters; i++) {
-            int x = (120 << 4) + (i & 15);
-            int z = (120 << 4) + ((i >> 4) & 15);
+            int x = bx0 + (i & 15);
+            int z = bz0 + ((i >> 4) & 15);
             int y = 72 + ((i >> 8) & 1);
             pos.set(x, y, z);
             biomeChk += level.getBiome(pos).getRegisteredName().hashCode() & 15;
@@ -274,7 +306,7 @@ public final class ServerBenchmarkSuite {
 
         return new TrialResult(
                 trialIndex,
-                chunkGenMs, chunkGenPerSec, chunkLookupMs, blockUpdateMs,
+                chunkGenMs, chunkGenPerSec, wgHash, chunkLookupMs, blockUpdateMs,
                 shapeQueryMs, shapeChk,
                 biomeQueryMs, biomeChk,
                 biomeSweepMs, sweepChk,
@@ -300,11 +332,11 @@ public final class ServerBenchmarkSuite {
             String stamp = String.valueOf(System.currentTimeMillis());
 
             StringBuilder csv = new StringBuilder();
-            csv.append("trial,chunkGenMs,chunkGenPerSec,chunkLookupMs,blockUpdateMs,shapeQueryMs,shapeChecksum,biomeQueryMs,biomeChecksum,biomeSweepMs,biomeSweepChecksum,entityTickMs,entityChecksum,allocDeltaBytes,gcCountDelta,gcTimeDeltaMs,heapAfterMiB\n");
+            csv.append("trial,chunkGenMs,chunkGenPerSec,worldGenHash,chunkLookupMs,blockUpdateMs,shapeQueryMs,shapeChecksum,biomeQueryMs,biomeChecksum,biomeSweepMs,biomeSweepChecksum,entityTickMs,entityChecksum,allocDeltaBytes,gcCountDelta,gcTimeDeltaMs,heapAfterMiB\n");
             for (TrialResult r : report.results()) {
                 csv.append(String.format(Locale.ROOT,
-                        "%d,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.3f,%d,%.3f,%d,%.3f,%d,%d,%d,%d,%d\n",
-                        r.trial(), r.chunkGenMs(), r.chunkGenPerSec(), r.chunkLookupMs(),
+                        "%d,%.3f,%.3f,%016x,%.3f,%.3f,%.3f,%d,%.3f,%d,%.3f,%d,%.3f,%d,%d,%d,%d,%d\n",
+                        r.trial(), r.chunkGenMs(), r.chunkGenPerSec(), r.worldGenHash(), r.chunkLookupMs(),
                         r.blockUpdateMs(), r.shapeQueryMs(), r.shapeChecksum(),
                         r.biomeQueryMs(), r.biomeChecksum(), r.biomeSweepMs(), r.biomeSweepChecksum(),
                         r.entityTickMs(), r.entityChecksum(), r.allocDeltaBytes(),
@@ -320,6 +352,7 @@ public final class ServerBenchmarkSuite {
                             "  \"passthrough\": %s,\n" +
                             "  \"trials\": %d,\n" +
                             "  \"seed\": %d,\n" +
+                            "  \"worldGenHash\": \"%016x\",\n" +
                             "  \"medChunkGenMs\": %.3f,\n" +
                             "  \"medChunkLookupMs\": %.3f,\n" +
                             "  \"medBlockUpdateMs\": %.3f,\n" +
@@ -329,6 +362,7 @@ public final class ServerBenchmarkSuite {
                             "  \"medEntityTickMs\": %.3f,\n" +
                             "  \"medAllocMiB\": %d,\n" +
                             "  \"checksums\": {\n" +
+                            "    \"worldGenHash\": \"%016x\",\n" +
                             "    \"shape\": %d,\n" +
                             "    \"biomeLocal\": %d,\n" +
                             "    \"biomeSweep\": %d,\n" +
@@ -336,9 +370,11 @@ public final class ServerBenchmarkSuite {
                             "  }\n" +
                             "}\n",
                     report.label(), report.timestamp(), report.passthrough(), report.trials(), report.seed(),
+                    report.worldGenHash(),
                     report.medChunkGenMs(), report.medChunkLookupMs(), report.medBlockUpdateMs(),
                     report.medShapeQueryMs(), report.medBiomeQueryMs(), report.medBiomeSweepMs(),
                     report.medEntityTickMs(), report.medAllocMiB(),
+                    report.worldGenHash(),
                     report.shapeChecksum(), report.biomeChecksum(), report.biomeSweepChecksum(), report.entityChecksum());
             Files.writeString(reportsDir.resolve("server_bench_" + report.label() + "_" + stamp + ".json"),
                     json, StandardCharsets.UTF_8);

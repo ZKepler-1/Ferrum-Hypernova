@@ -9,6 +9,7 @@
   ],
   "license": "MIT",
   "environment": "*",
+  "accessWidener": "ferrum.accesswidener",
   "entrypoints": {
     "main": [
       "dev.ferrum.FerrumMod"

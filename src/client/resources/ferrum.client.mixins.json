@@ -5,7 +5,13 @@
   "plugin": "dev.ferrum.client.mixin.FerrumClientMixinPlugin",
   "client": [
     "MinecraftFrameMixin",
-    "SectionCompilerTelemetryMixin"
+    "SectionCompilerTelemetryMixin",
+    "DynamicGpuDataChunkRenderMixin",
+    "CompiledSectionMeshChunkRenderMixin",
+    "UberGpuBufferChunkRenderMixin",
+    "SectionRenderDispatcherChunkRenderMixin",
+    "RenderSectionChunkRenderMixin",
+    "LevelRendererChunkRenderMixin"
   ],
   "injectors": {
     "defaultRequire": 1
