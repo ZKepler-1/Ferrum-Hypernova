@@ -19,7 +19,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import java.util.Map;
 
 /**
- * Direct-array UberGpuBuffer access + zero-allocation slice resolution for SectionRenderDispatcher.
+ * Direct-array {@link UberGpuBuffer} access + cold-path slice cache population for
+ * {@link SectionRenderDispatcher}.
  */
 @Mixin(SectionRenderDispatcher.class)
 public abstract class SectionRenderDispatcherChunkRenderMixin implements FerrumDispatcherSliceAccess {
@@ -42,64 +43,73 @@ public abstract class SectionRenderDispatcherChunkRenderMixin implements FerrumD
     }
 
     @Override
-    public boolean ferrum$resolveSlice(SectionMesh mesh, int layerOrdinal, boolean needCustomIndex, ScratchSlice out) {
-        int epoch = FerrumMeshSliceCache.currentGlobalEpoch();
-        FerrumMeshSliceCache cache = (mesh instanceof FerrumMeshSliceCache c) ? c : null;
-
-        GpuBuffer vb = cache != null ? cache.ferrum$getCachedVertexBuffer(layerOrdinal, epoch) : null;
-        long vbOffset;
-        if (vb != null) {
-            vbOffset = cache.ferrum$getCachedVertexOffset(layerOrdinal);
-        } else {
-            SectionRenderDispatcher.SectionUberBuffers layerBufs = this.ferrum$buffersByLayer[layerOrdinal];
-            UberGpuBuffer<SectionMesh> vUber = layerBufs.vertexBuffer;
-            TlsfAllocator.Allocation vAlloc = vUber.getAllocation(mesh);
-            if (vAlloc == null) {
-                return false;
-            }
-            vbOffset = vAlloc.getOffsetFromHeap();
-            vb = vUber.getGpuBuffer(vAlloc);
-            if (cache != null && vb != null) {
-                cache.ferrum$cacheVertexSlice(layerOrdinal, epoch, vb, vbOffset);
-            }
+    public GpuBuffer ferrum$fillVertexSlice(SectionMesh mesh, FerrumMeshSliceCache cache, int layerOrdinal, int epoch, int vertexSize, int vertexShift) {
+        UberGpuBuffer<SectionMesh> vUber = this.ferrum$buffersByLayer[layerOrdinal].vertexBuffer;
+        TlsfAllocator.Allocation vAlloc = vUber.getAllocation(mesh);
+        if (vAlloc == null) {
+            return null;
         }
+        long offset = vAlloc.getOffsetFromHeap();
+        GpuBuffer vb = vUber.getGpuBuffer(vAlloc);
+        if (vb == null) {
+            return null;
+        }
+        int baseVertex = vertexShift >= 0 ? (int) (offset >>> vertexShift) : (int) (offset / vertexSize);
+        cache.ferrum$cacheVertexSlice(layerOrdinal, epoch, vb, baseVertex);
+        return vb;
+    }
 
+    @Override
+    public boolean ferrum$fillIndexSlice(SectionMesh mesh, int layerOrdinal, int epoch, FerrumMeshSliceCache.CustomIndexSlice slot) {
+        UberGpuBuffer<SectionMesh> iUber = this.ferrum$buffersByLayer[layerOrdinal].indexBuffer;
+        TlsfAllocator.Allocation iAlloc = iUber.getAllocation(mesh);
+        if (iAlloc == null) {
+            return false;
+        }
+        long offset = iAlloc.getOffsetFromHeap();
+        GpuBuffer ib = iUber.getGpuBuffer(iAlloc);
+        if (ib == null) {
+            return false;
+        }
+        int stride = slot.indexType.bytes;
+        slot.firstIndex = (stride == 2) ? (int) (offset >>> 1)
+                : (stride == 4) ? (int) (offset >>> 2)
+                : (int) (offset / stride);
+        slot.buffer = ib;
+        slot.epoch = epoch;
+        return true;
+    }
+
+    @Override
+    public boolean ferrum$resolveSlice(SectionMesh mesh, int layerOrdinal, boolean needCustomIndex, ScratchSlice out) {
+        SectionRenderDispatcher.SectionUberBuffers layerBufs = this.ferrum$buffersByLayer[layerOrdinal];
+        UberGpuBuffer<SectionMesh> vUber = layerBufs.vertexBuffer;
+        TlsfAllocator.Allocation vAlloc = vUber.getAllocation(mesh);
+        if (vAlloc == null) {
+            return false;
+        }
+        GpuBuffer vb = vUber.getGpuBuffer(vAlloc);
+        if (vb == null) {
+            return false;
+        }
         out.vertexBuffer = vb;
-        out.vertexOffset = vbOffset;
-
+        out.vertexOffset = vAlloc.getOffsetFromHeap();
         if (!needCustomIndex) {
             out.indexBuffer = null;
             out.indexOffset = 0L;
             return true;
         }
-
-        GpuBuffer ib = cache != null ? cache.ferrum$getCachedIndexBuffer(layerOrdinal, epoch) : null;
-        if (ib != null) {
-            out.indexBuffer = ib;
-            out.indexOffset = cache.ferrum$getCachedIndexOffset(layerOrdinal);
-            return true;
-        }
-
-        SectionRenderDispatcher.SectionUberBuffers layerBufs = this.ferrum$buffersByLayer[layerOrdinal];
         UberGpuBuffer<SectionMesh> iUber = layerBufs.indexBuffer;
         TlsfAllocator.Allocation iAlloc = iUber.getAllocation(mesh);
         if (iAlloc == null) {
-            out.indexBuffer = null;
-            out.indexOffset = 0L;
             return false;
         }
-        long ibOffset = iAlloc.getOffsetFromHeap();
-        ib = iUber.getGpuBuffer(iAlloc);
+        GpuBuffer ib = iUber.getGpuBuffer(iAlloc);
         if (ib == null) {
-            out.indexBuffer = null;
-            out.indexOffset = 0L;
             return false;
-        }
-        if (cache != null) {
-            cache.ferrum$cacheIndexSlice(layerOrdinal, epoch, ib, ibOffset);
         }
         out.indexBuffer = ib;
-        out.indexOffset = ibOffset;
+        out.indexOffset = iAlloc.getOffsetFromHeap();
         return true;
     }
 }
