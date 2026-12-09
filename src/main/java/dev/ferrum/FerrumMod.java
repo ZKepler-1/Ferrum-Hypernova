@@ -4,12 +4,14 @@ import com.mojang.brigadier.Command;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import dev.ferrum.benchmark.ServerBenchmarkSuite;
+import dev.ferrum.cache.BiomeQueryCache;
 import dev.ferrum.compatibility.CompatibilityLedger;
 import dev.ferrum.core.FerrumKernel;
 import dev.ferrum.core.ModuleRegistry;
 import dev.ferrum.profiler.PulseEngine;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.commands.Commands;
@@ -39,8 +41,19 @@ public final class FerrumMod implements ModInitializer {
     @Override
     public void onInitialize() {
         ensureKernel();
+        registerCacheInvalidationHooks();
         registerCommands();
         registerAutoServerBench();
+    }
+
+    private static void registerCacheInvalidationHooks() {
+        ServerChunkEvents.CHUNK_LOAD.register((world, chunk, generated) -> {
+            if (!generated) {
+                BiomeQueryCache.bumpEpoch();
+            }
+        });
+        ServerChunkEvents.CHUNK_UNLOAD.register((world, chunk) -> BiomeQueryCache.bumpEpoch());
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> BiomeQueryCache.clearAll());
     }
 
     private static void registerAutoServerBench() {
@@ -66,6 +79,10 @@ public final class FerrumMod implements ModInitializer {
                     ServerBenchmarkSuite.SuiteReport report =
                             ServerBenchmarkSuite.run(server.overworld(), reportsDir, label, Math.max(1, trials));
                     LOGGER.info("{}", report.formatSummary());
+                    FerrumKernel k = FerrumKernel.getOrNull();
+                    if (k != null && !k.isPassthrough()) {
+                        LOGGER.info("[Ferrum/Adaptive] Bench summary: {}", k.adaptive().summary());
+                    }
                 } catch (Throwable t) {
                     LOGGER.error("[Ferrum/Bench] Automated server benchmark failed", t);
                 } finally {
@@ -87,6 +104,8 @@ public final class FerrumMod implements ModInitializer {
                             for (ModuleRegistry.Status s : k.modules().statuses()) {
                                 sb.append(" | ").append(s.id()).append("=").append(s.state());
                             }
+                            sb.append(" | native=").append(k.nativeBridge().status());
+                            sb.append(" | adaptive=[").append(k.adaptive().summary()).append("]");
                             if (!k.compatibility().detectedMods().isEmpty()) {
                                 sb.append(" | mods=").append(k.compatibility().detectedMods());
                             }

@@ -1,0 +1,17 @@
+[package]
+name = "ferrum_bridge"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Ferrum Hypernova native SIMD acceleration library (ABI v2, Java 25 FFM)"
+
+[lib]
+name = "ferrum_bridge"
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

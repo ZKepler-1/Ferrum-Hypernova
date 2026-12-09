@@ -5,3 +5,17 @@ accessible field net/minecraft/client/renderer/LevelRenderer$ChunkDrawGroup draw
 accessible class net/minecraft/client/renderer/chunk/SectionRenderDispatcher$SectionUberBuffers
 accessible field net/minecraft/client/renderer/chunk/SectionRenderDispatcher$SectionUberBuffers vertexBuffer Lcom/mojang/blaze3d/vertex/UberGpuBuffer;
 accessible field net/minecraft/client/renderer/chunk/SectionRenderDispatcher$SectionUberBuffers indexBuffer Lcom/mojang/blaze3d/vertex/UberGpuBuffer;
+accessible class net/minecraft/world/level/biome/Climate$DistanceMetric
+accessible class net/minecraft/world/level/biome/Climate$RTree
+accessible class net/minecraft/world/level/biome/Climate$RTree$Node
+accessible method net/minecraft/world/level/biome/Climate$RTree$Node search ([JLnet/minecraft/world/level/biome/Climate$RTree$Leaf;Lnet/minecraft/world/level/biome/Climate$DistanceMetric;)Lnet/minecraft/world/level/biome/Climate$RTree$Leaf;
+accessible class net/minecraft/world/level/biome/Climate$RTree$Leaf
+accessible field net/minecraft/world/level/biome/Climate$RTree$Leaf value Ljava/lang/Object;
+accessible field net/minecraft/world/level/levelgen/densityfunction/DensityBuffer values [F
+accessible field net/minecraft/world/level/levelgen/synth/GradientNoise perms [B
+accessible field net/minecraft/world/level/levelgen/synth/GradientNoise offsetX D
+accessible field net/minecraft/world/level/levelgen/synth/GradientNoise offsetY D
+accessible field net/minecraft/world/level/levelgen/synth/GradientNoise offsetZ D
+accessible class net/minecraft/world/level/levelgen/synth/NoiseStack$Perlin
+accessible method net/minecraft/world/level/levelgen/synth/NoiseStack <init> ([Lnet/minecraft/world/level/levelgen/synth/NoiseStack$Layer;)V
+accessible field net/minecraft/world/level/levelgen/synth/NoiseStack layers [Lnet/minecraft/world/level/levelgen/synth/NoiseStack$Layer;

@@ -199,6 +199,9 @@ public final class ClientBenchmarkRunner {
                 msptAvg, msptP95, sectionsCompiled, secAvgMs, secP95Ms,
                 endMem.heapUsedMiB(), endMem.directUsedMiB(), allocMiBPerSec, gcCountDelta, gcTimeDelta);
         LOGGER.info("{}", summary);
+        if (kernel != null && !kernel.isPassthrough()) {
+            LOGGER.info("[Ferrum/Adaptive] ClientBench summary: {}", kernel.adaptive().summary());
+        }
 
         try {
             Path reportsDir = mc.gameDirectory.toPath().resolve("reports");

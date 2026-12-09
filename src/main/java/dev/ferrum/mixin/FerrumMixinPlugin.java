@@ -68,6 +68,9 @@ public final class FerrumMixinPlugin implements IMixinConfigPlugin {
         if (mixinClassName.contains("Memory") && (ferriteLoaded || !config.memoryOptimizationEnabled())) {
             return false;
         }
+        if (mixinClassName.contains("Worldgen") && !config.worldgenNoiseOptimizationEnabled()) {
+            return false;
+        }
         return true;
     }
 

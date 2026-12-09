@@ -1,10 +1,13 @@
 package dev.ferrum.core;
 
+import dev.ferrum.adaptive.AdaptiveExecutionEngine;
 import dev.ferrum.compatibility.Capability;
 import dev.ferrum.compatibility.CompatibilityLedger;
 import dev.ferrum.config.FerrumConfig;
 import dev.ferrum.hardware.HardwareCapabilities;
+import dev.ferrum.nativebridge.NativeBridge;
 import dev.ferrum.profiler.PulseEngine;
+import dev.ferrum.scheduler.EntropyScheduler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -13,7 +16,8 @@ import java.util.function.Function;
 
 /**
  * Idempotent central runtime container for Ferrum Hypernova.
- * Shared safely between main and client entrypoints without duplicate initialization.
+ * Coordinates config, hardware capabilities, compatibility ledger, Pulse telemetry,
+ * optional Rust FFM native bridge, adaptive execution selector, and EntropyScheduler.
  */
 public final class FerrumKernel {
     public static final String MOD_ID = "ferrum";
@@ -26,6 +30,9 @@ public final class FerrumKernel {
     private final HardwareCapabilities hardware;
     private final CompatibilityLedger compatibility;
     private final PulseEngine pulse;
+    private final NativeBridge nativeBridge;
+    private final AdaptiveExecutionEngine adaptive;
+    private final EntropyScheduler scheduler;
     private final ModuleRegistry modules;
     private final boolean passthrough;
     private boolean started = false;
@@ -40,6 +47,9 @@ public final class FerrumKernel {
         this.compatibility = compatibility;
         this.pulse = new PulseEngine();
         this.pulse.setEnabled(config.telemetryEnabled());
+        this.nativeBridge = new NativeBridge(hardware);
+        this.adaptive = new AdaptiveExecutionEngine(config.adaptiveExecutionEnabled());
+        this.scheduler = new EntropyScheduler(hardware, config.schedulerMaxThreads(), 256);
         this.modules = new ModuleRegistry();
         this.passthrough = FerrumConfig.isPassthroughMode();
         applyConfigToLedger();
@@ -120,6 +130,23 @@ public final class FerrumKernel {
         }
 
         modules.register(new FerrumModule() {
+            @Override public String id() { return "native-bridge"; }
+            @Override public boolean shouldEnable(FerrumKernel k) { return !k.isPassthrough(); }
+            @Override public void start(FerrumKernel k) {
+                nativeBridge.initialize(k.config().nativeAccelerationEnabled());
+            }
+            @Override public void stop() { nativeBridge.close(); }
+        });
+
+        modules.register(new FerrumModule() {
+            @Override public String id() { return "entropy-scheduler"; }
+            @Override public void start(FerrumKernel k) {
+                LOGGER.info("[Ferrum/Scheduler] EntropyScheduler active ({} workers, bounded queue=256)", scheduler.workerCount());
+            }
+            @Override public void stop() { scheduler.close(); }
+        });
+
+        modules.register(new FerrumModule() {
             @Override public String id() { return "pulse-telemetry"; }
             @Override public boolean shouldEnable(FerrumKernel k) { return k.config().telemetryEnabled(); }
             @Override public void start(FerrumKernel k) {
@@ -131,15 +158,19 @@ public final class FerrumKernel {
         });
 
         modules.startAll(this);
-        LOGGER.info("[Ferrum] Core modules: {} active, {} skipped, {} failed",
+        LOGGER.info("[Ferrum] Core modules: {} active, {} skipped, {} failed | Native: {}",
                 modules.countByState(ModuleRegistry.State.ACTIVE),
                 modules.countByState(ModuleRegistry.State.SKIPPED),
-                modules.countByState(ModuleRegistry.State.FAILED));
+                modules.countByState(ModuleRegistry.State.FAILED),
+                nativeBridge.status());
 
         Runtime.getRuntime().addShutdownHook(new Thread(this::shutdown, "ferrum-shutdown"));
     }
 
     public synchronized void shutdown() {
+        if (!passthrough) {
+            LOGGER.info("[Ferrum/Adaptive] Session summary: {}", adaptive.summary());
+        }
         modules.stopAll();
     }
 
@@ -147,6 +178,9 @@ public final class FerrumKernel {
     public HardwareCapabilities hardware() { return hardware; }
     public CompatibilityLedger compatibility() { return compatibility; }
     public PulseEngine pulse() { return pulse; }
+    public NativeBridge nativeBridge() { return nativeBridge; }
+    public AdaptiveExecutionEngine adaptive() { return adaptive; }
+    public EntropyScheduler scheduler() { return scheduler; }
     public ModuleRegistry modules() { return modules; }
     public boolean isPassthrough() { return passthrough; }
 }

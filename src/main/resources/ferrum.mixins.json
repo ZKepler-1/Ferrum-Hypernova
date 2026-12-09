@@ -4,7 +4,14 @@
   "compatibilityLevel": "JAVA_25",
   "plugin": "dev.ferrum.mixin.FerrumMixinPlugin",
   "mixins": [
-    "MinecraftServerTickMixin"
+    "MinecraftServerTickMixin",
+    "ShapesOptimizationMixin",
+    "BiomeManagerOptimizationMixin",
+    "ClimateRTreeBiomeMixin",
+    "DataLayerStorageMapLightMixin",
+    "PalettedContainerMemoryMixin",
+    "PerlinNoiseWorldgenMixin",
+    "NoiseStackPerlinWorldgenMixin"
   ],
   "injectors": {
     "defaultRequire": 1

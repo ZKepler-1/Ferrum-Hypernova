@@ -27,6 +27,7 @@ public final class FerrumConfig {
     private boolean renderCullingOptimizationEnabled = true;
     private boolean memoryOptimizationEnabled = true;
     private boolean fluidTickOptimizationEnabled = true;
+    private boolean worldgenNoiseOptimizationEnabled = true;
     private int schedulerMaxThreads = 0; // 0 = auto (bounded heuristic)
     private int cacheMemoryBudgetMiB = 8;
 
@@ -68,6 +69,7 @@ public final class FerrumConfig {
         renderCullingOptimizationEnabled = parseBool(p, "opt.renderCulling", renderCullingOptimizationEnabled);
         memoryOptimizationEnabled = parseBool(p, "opt.memory", memoryOptimizationEnabled);
         fluidTickOptimizationEnabled = parseBool(p, "opt.fluidTick", fluidTickOptimizationEnabled);
+        worldgenNoiseOptimizationEnabled = parseBool(p, "opt.worldgenNoise", worldgenNoiseOptimizationEnabled);
         schedulerMaxThreads = clamp(parseInt(p, "scheduler.maxThreads", schedulerMaxThreads), 0, 16);
         cacheMemoryBudgetMiB = clamp(parseInt(p, "memory.cacheBudgetMiB", cacheMemoryBudgetMiB), 1, 64);
     }
@@ -93,6 +95,7 @@ public final class FerrumConfig {
             writer.write("opt.renderCulling=" + renderCullingOptimizationEnabled + "\n");
             writer.write("opt.memory=" + memoryOptimizationEnabled + "\n");
             writer.write("opt.fluidTick=" + fluidTickOptimizationEnabled + "\n");
+            writer.write("opt.worldgenNoise=" + worldgenNoiseOptimizationEnabled + "\n");
             writer.write("scheduler.maxThreads=" + schedulerMaxThreads + "\n");
             writer.write("memory.cacheBudgetMiB=" + cacheMemoryBudgetMiB + "\n");
         }
@@ -108,6 +111,7 @@ public final class FerrumConfig {
             renderCullingOptimizationEnabled = false;
             memoryOptimizationEnabled = false;
             fluidTickOptimizationEnabled = false;
+            worldgenNoiseOptimizationEnabled = false;
             return;
         }
         nativeAccelerationEnabled = overrideBool("ferrum.native", nativeAccelerationEnabled);
@@ -118,6 +122,7 @@ public final class FerrumConfig {
         renderCullingOptimizationEnabled = overrideBool("ferrum.opt.renderCulling", renderCullingOptimizationEnabled);
         memoryOptimizationEnabled = overrideBool("ferrum.opt.memory", memoryOptimizationEnabled);
         fluidTickOptimizationEnabled = overrideBool("ferrum.opt.fluidTick", fluidTickOptimizationEnabled);
+        worldgenNoiseOptimizationEnabled = overrideBool("ferrum.opt.worldgenNoise", worldgenNoiseOptimizationEnabled);
         telemetryPeriodicLog = overrideBool("ferrum.telemetry.periodicLog", telemetryPeriodicLog);
     }
 
@@ -133,6 +138,7 @@ public final class FerrumConfig {
     public boolean renderCullingOptimizationEnabled() { return renderCullingOptimizationEnabled; }
     public boolean memoryOptimizationEnabled() { return memoryOptimizationEnabled; }
     public boolean fluidTickOptimizationEnabled() { return fluidTickOptimizationEnabled; }
+    public boolean worldgenNoiseOptimizationEnabled() { return worldgenNoiseOptimizationEnabled; }
     public int schedulerMaxThreads() { return schedulerMaxThreads; }
     public int cacheMemoryBudgetMiB() { return cacheMemoryBudgetMiB; }
 

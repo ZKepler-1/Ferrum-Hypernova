@@ -2,12 +2,15 @@ package dev.ferrum.client;
 
 import com.mojang.brigadier.Command;
 import dev.ferrum.FerrumMod;
+import dev.ferrum.cache.BiomeQueryCache;
 import dev.ferrum.compatibility.Capability;
 import dev.ferrum.core.FerrumKernel;
 import dev.ferrum.profiler.PulseEngine;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.minecraft.network.chat.Component;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,6 +29,10 @@ public final class FerrumClientMod implements ClientModInitializer {
         boolean sodium = kernel.compatibility().isModPresent("sodium");
         LOGGER.info("[Ferrum/Client] Client initialized (chunk.render={}, sodium={})",
                 kernel.compatibility().entry(Capability.CHUNK_RENDER).decision(), sodium);
+
+        ClientChunkEvents.CHUNK_LOAD.register((world, chunk) -> BiomeQueryCache.bumpEpoch());
+        ClientChunkEvents.CHUNK_UNLOAD.register((world, chunk) -> BiomeQueryCache.bumpEpoch());
+        ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> BiomeQueryCache.clearAll());
 
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
                 dispatcher.register(ClientCommands.literal("ferrumclient")
