@@ -101,7 +101,6 @@ public final class FerrumKernel {
         disableIfOff(Capability.CHUNK_LIGHT, config.chunkLightOptimizationEnabled());
         disableIfOff(Capability.CHUNK_RENDER, config.renderCullingOptimizationEnabled());
         disableIfOff(Capability.MEMORY_DEDUP, config.memoryOptimizationEnabled());
-        disableIfOff(Capability.FLUID_SIMULATION, config.fluidTickOptimizationEnabled());
     }
 
     private void disableIfOff(Capability cap, boolean enabled) {

@@ -60,15 +60,15 @@ public final class FerrumMixinPlugin implements IMixinConfigPlugin {
             return false;
         }
         if (mixinClassName.contains("Light") && (externalLightLoaded || !config.chunkLightOptimizationEnabled())) {
-            return false;
-        }
-        if (mixinClassName.contains("Fluid") && (lithiumLoaded || !config.fluidTickOptimizationEnabled())) {
+            LOGGER.info("[Ferrum] Skipping {} (externalLight={}, enabled={})", mixinClassName, externalLightLoaded, config.chunkLightOptimizationEnabled());
             return false;
         }
         if (mixinClassName.contains("Memory") && (ferriteLoaded || !config.memoryOptimizationEnabled())) {
+            LOGGER.info("[Ferrum] Skipping {} (ferritecore={}, enabled={})", mixinClassName, ferriteLoaded, config.memoryOptimizationEnabled());
             return false;
         }
         if (mixinClassName.contains("Worldgen") && !config.worldgenNoiseOptimizationEnabled()) {
+            LOGGER.info("[Ferrum] Skipping {} (enabled=false)", mixinClassName);
             return false;
         }
         return true;
