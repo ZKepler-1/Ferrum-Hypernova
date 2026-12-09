@@ -1,0 +1,91 @@
+plugins {
+    id("net.fabricmc.fabric-loom") version "1.19.7"
+    id("maven-publish")
+}
+
+version = providers.gradleProperty("mod_version").get()
+group = providers.gradleProperty("maven_group").get()
+
+base {
+    archivesName.set(providers.gradleProperty("archives_base_name").get())
+}
+
+repositories {
+    mavenCentral()
+}
+
+loom {
+    splitEnvironmentSourceSets()
+
+    mods {
+        create("ferrum") {
+            sourceSet(sourceSets.main.get())
+            sourceSet(sourceSets.getByName("client"))
+        }
+    }
+
+    runs {
+        named("client") {
+            vmArgs("--enable-native-access=ALL-UNNAMED")
+            val jfrOut = System.getenv("FERRUM_JFR_OUT")
+            if (!jfrOut.isNullOrBlank()) {
+                vmArgs("-XX:StartFlightRecording=filename=$jfrOut,settings=profile,dumponexit=true")
+            }
+            val extraJvm = System.getenv("FERRUM_JVM_ARGS")
+            if (!extraJvm.isNullOrBlank()) {
+                vmArgs(extraJvm.split(" ").filter { it.isNotBlank() })
+            }
+        }
+        named("server") {
+            vmArgs("--enable-native-access=ALL-UNNAMED")
+            val jfrOut = System.getenv("FERRUM_JFR_OUT")
+            if (!jfrOut.isNullOrBlank()) {
+                vmArgs("-XX:StartFlightRecording=filename=$jfrOut,settings=profile,dumponexit=true")
+            }
+            val extraJvm = System.getenv("FERRUM_JVM_ARGS")
+            if (!extraJvm.isNullOrBlank()) {
+                vmArgs(extraJvm.split(" ").filter { it.isNotBlank() })
+            }
+        }
+    }
+}
+
+dependencies {
+    minecraft("com.mojang:minecraft:${providers.gradleProperty("minecraft_version").get()}")
+    implementation("net.fabricmc:fabric-loader:${providers.gradleProperty("loader_version").get()}")
+    implementation("net.fabricmc.fabric-api:fabric-api:${providers.gradleProperty("fabric_api_version").get()}")
+
+    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+tasks.processResources {
+    val modVersion = project.version.toString()
+    inputs.property("version", modVersion)
+    filesMatching("fabric.mod.json") {
+        expand("version" to modVersion)
+    }
+}
+
+tasks.withType<JavaCompile>().configureEach {
+    options.release.set(25)
+    options.encoding = "UTF-8"
+}
+
+tasks.test {
+    useJUnitPlatform()
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+}
+
+java {
+    withSourcesJar()
+    sourceCompatibility = JavaVersion.VERSION_25
+    targetCompatibility = JavaVersion.VERSION_25
+}
+
+tasks.jar {
+    val archiveBaseName = base.archivesName.get()
+    from("LICENSE") {
+        rename { "${it}_$archiveBaseName" }
+    }
+}

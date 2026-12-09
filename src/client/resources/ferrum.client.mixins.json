@@ -1,0 +1,13 @@
+{
+  "required": true,
+  "package": "dev.ferrum.client.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "plugin": "dev.ferrum.client.mixin.FerrumClientMixinPlugin",
+  "client": [
+    "MinecraftFrameMixin",
+    "SectionCompilerTelemetryMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

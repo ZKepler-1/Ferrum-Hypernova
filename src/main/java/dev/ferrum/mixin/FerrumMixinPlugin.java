@@ -1,0 +1,79 @@
+package dev.ferrum.mixin;
+
+import dev.ferrum.config.FerrumConfig;
+import net.fabricmc.loader.api.FabricLoader;
+import org.objectweb.asm.tree.ClassNode;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
+import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
+
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Gates common optimization mixins at class-load time based on configuration,
+ * passthrough benchmark mode, and detected compatibility mods.
+ */
+public final class FerrumMixinPlugin implements IMixinConfigPlugin {
+    private static final Logger LOGGER = LoggerFactory.getLogger("Ferrum/Mixin");
+
+    private boolean passthrough;
+    private boolean lithiumLoaded;
+    private boolean ferriteLoaded;
+    private boolean externalLightLoaded;
+    private FerrumConfig config;
+
+    @Override
+    public void onLoad(String mixinPackage) {
+        FabricLoader loader = FabricLoader.getInstance();
+        passthrough = FerrumConfig.isPassthroughMode();
+        lithiumLoaded = loader.isModLoaded("lithium");
+        ferriteLoaded = loader.isModLoaded("ferritecore");
+        externalLightLoaded = loader.isModLoaded("scalablelux") || loader.isModLoaded("starlight");
+        try {
+            config = FerrumConfig.loadOrCreate(loader.getConfigDir().resolve("ferrum-hypernova.properties"));
+        } catch (Exception e) {
+            config = FerrumConfig.defaults();
+            config.applySystemOverrides();
+            LOGGER.warn("[Ferrum] Could not read config during mixin setup, using defaults: {}", e.getMessage());
+        }
+        if (passthrough) {
+            LOGGER.info("[Ferrum] PASSTHROUGH benchmark mode active — all common optimization mixins suppressed");
+        }
+    }
+
+    @Override
+    public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+        if (mixinClassName.endsWith("MinecraftServerTickMixin")) {
+            return true;
+        }
+        if (passthrough) {
+            return false;
+        }
+        if (mixinClassName.contains("Shape") && (lithiumLoaded || !config.shapeCacheEnabled())) {
+            LOGGER.info("[Ferrum] Skipping {} (lithium={}, enabled={})", mixinClassName, lithiumLoaded, config.shapeCacheEnabled());
+            return false;
+        }
+        if (mixinClassName.contains("Biome") && (lithiumLoaded || !config.biomeOptimizationEnabled())) {
+            LOGGER.info("[Ferrum] Skipping {} (lithium={}, enabled={})", mixinClassName, lithiumLoaded, config.biomeOptimizationEnabled());
+            return false;
+        }
+        if (mixinClassName.contains("Light") && (externalLightLoaded || !config.chunkLightOptimizationEnabled())) {
+            return false;
+        }
+        if (mixinClassName.contains("Fluid") && (lithiumLoaded || !config.fluidTickOptimizationEnabled())) {
+            return false;
+        }
+        if (mixinClassName.contains("Memory") && (ferriteLoaded || !config.memoryOptimizationEnabled())) {
+            return false;
+        }
+        return true;
+    }
+
+    @Override public String getRefMapperConfig() { return null; }
+    @Override public void acceptTargets(Set<String> myTargets, Set<String> otherTargets) {}
+    @Override public List<String> getMixins() { return null; }
+    @Override public void preApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {}
+    @Override public void postApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {}
+}

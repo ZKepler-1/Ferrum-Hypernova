@@ -1,0 +1,11 @@
+.gradle/
+build/
+run/
+native/target/
+*.iml
+.idea/
+.vscode/
+*.log
+*.jfr
+out/
+dist/

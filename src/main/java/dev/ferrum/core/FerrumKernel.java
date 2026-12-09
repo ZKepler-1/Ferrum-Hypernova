@@ -1,0 +1,152 @@
+package dev.ferrum.core;
+
+import dev.ferrum.compatibility.Capability;
+import dev.ferrum.compatibility.CompatibilityLedger;
+import dev.ferrum.config.FerrumConfig;
+import dev.ferrum.hardware.HardwareCapabilities;
+import dev.ferrum.profiler.PulseEngine;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.nio.file.Path;
+import java.util.function.Function;
+
+/**
+ * Idempotent central runtime container for Ferrum Hypernova.
+ * Shared safely between main and client entrypoints without duplicate initialization.
+ */
+public final class FerrumKernel {
+    public static final String MOD_ID = "ferrum";
+    public static final String VERSION = "0.1.0-alpha.1";
+
+    private static final Logger LOGGER = LoggerFactory.getLogger("Ferrum/Core");
+    private static volatile FerrumKernel instance;
+
+    private final FerrumConfig config;
+    private final HardwareCapabilities hardware;
+    private final CompatibilityLedger compatibility;
+    private final PulseEngine pulse;
+    private final ModuleRegistry modules;
+    private final boolean passthrough;
+    private boolean started = false;
+
+    private FerrumKernel(
+            FerrumConfig config,
+            HardwareCapabilities hardware,
+            CompatibilityLedger compatibility
+    ) {
+        this.config = config;
+        this.hardware = hardware;
+        this.compatibility = compatibility;
+        this.pulse = new PulseEngine();
+        this.pulse.setEnabled(config.telemetryEnabled());
+        this.modules = new ModuleRegistry();
+        this.passthrough = FerrumConfig.isPassthroughMode();
+        applyConfigToLedger();
+    }
+
+    public static synchronized FerrumKernel bootstrap(
+            Path configPath,
+            Function<String, String> modVersionLookup
+    ) {
+        if (instance != null) {
+            return instance;
+        }
+        FerrumConfig cfg;
+        try {
+            cfg = FerrumConfig.loadOrCreate(configPath);
+        } catch (Exception e) {
+            LOGGER.warn("[Ferrum] Failed to load config at {}, falling back to defaults: {}", configPath, e.getMessage());
+            cfg = FerrumConfig.defaults();
+            cfg.applySystemOverrides();
+        }
+        HardwareCapabilities hw = HardwareCapabilities.detect();
+        CompatibilityLedger ledger = new CompatibilityLedger(modVersionLookup);
+        FerrumKernel kernel = new FerrumKernel(cfg, hw, ledger);
+        kernel.startCore();
+        instance = kernel;
+        return kernel;
+    }
+
+    public static FerrumKernel getOrNull() {
+        return instance;
+    }
+
+    public static PulseEngine pulseOrNull() {
+        FerrumKernel k = instance;
+        return k != null ? k.pulse : null;
+    }
+
+    private void applyConfigToLedger() {
+        if (passthrough) {
+            for (Capability cap : Capability.values()) {
+                if (compatibility.isFerrumActive(cap)) {
+                    compatibility.overrideDecision(cap, CompatibilityLedger.Decision.DISABLED_BY_CONFIG, "vanilla", "passthrough benchmark mode");
+                }
+            }
+            return;
+        }
+        disableIfOff(Capability.SHAPES_QUERY, config.shapeCacheEnabled());
+        disableIfOff(Capability.BIOME_QUERY, config.biomeOptimizationEnabled());
+        disableIfOff(Capability.CHUNK_LIGHT, config.chunkLightOptimizationEnabled());
+        disableIfOff(Capability.CHUNK_RENDER, config.renderCullingOptimizationEnabled());
+        disableIfOff(Capability.MEMORY_DEDUP, config.memoryOptimizationEnabled());
+        disableIfOff(Capability.FLUID_SIMULATION, config.fluidTickOptimizationEnabled());
+    }
+
+    private void disableIfOff(Capability cap, boolean enabled) {
+        if (!enabled && compatibility.isFerrumActive(cap)) {
+            compatibility.overrideDecision(cap, CompatibilityLedger.Decision.DISABLED_BY_CONFIG, "vanilla", "disabled in config");
+        }
+    }
+
+    private synchronized void startCore() {
+        if (started) {
+            return;
+        }
+        started = true;
+
+        LOGGER.info("[Ferrum] Ferrum Hypernova {} starting (profile={}, passthrough={})",
+                VERSION, config.profile(), passthrough);
+        LOGGER.info("[Ferrum] Hardware: {}", hardware.summary());
+        if (!compatibility.detectedMods().isEmpty()) {
+            LOGGER.info("[Ferrum] Detected companion mods: {}", compatibility.detectedMods());
+        }
+        for (CompatibilityLedger.Entry e : compatibility.entries().values()) {
+            if (e.decision() == CompatibilityLedger.Decision.DELEGATED) {
+                LOGGER.info("[Ferrum] compatibility: {} -> DELEGATED ({}: {})",
+                        e.capability().id(), e.owner(), e.reason());
+            }
+        }
+
+        modules.register(new FerrumModule() {
+            @Override public String id() { return "pulse-telemetry"; }
+            @Override public boolean shouldEnable(FerrumKernel k) { return k.config().telemetryEnabled(); }
+            @Override public void start(FerrumKernel k) {
+                if (k.config().telemetryPeriodicLog()) {
+                    k.pulse().startPeriodicReporter(k.config().telemetryLogIntervalSeconds());
+                }
+            }
+            @Override public void stop() { pulse.stop(); }
+        });
+
+        modules.startAll(this);
+        LOGGER.info("[Ferrum] Core modules: {} active, {} skipped, {} failed",
+                modules.countByState(ModuleRegistry.State.ACTIVE),
+                modules.countByState(ModuleRegistry.State.SKIPPED),
+                modules.countByState(ModuleRegistry.State.FAILED));
+
+        Runtime.getRuntime().addShutdownHook(new Thread(this::shutdown, "ferrum-shutdown"));
+    }
+
+    public synchronized void shutdown() {
+        modules.stopAll();
+    }
+
+    public FerrumConfig config() { return config; }
+    public HardwareCapabilities hardware() { return hardware; }
+    public CompatibilityLedger compatibility() { return compatibility; }
+    public PulseEngine pulse() { return pulse; }
+    public ModuleRegistry modules() { return modules; }
+    public boolean isPassthrough() { return passthrough; }
+}

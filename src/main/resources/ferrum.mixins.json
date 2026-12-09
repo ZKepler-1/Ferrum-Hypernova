@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "package": "dev.ferrum.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "plugin": "dev.ferrum.mixin.FerrumMixinPlugin",
+  "mixins": [
+    "MinecraftServerTickMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

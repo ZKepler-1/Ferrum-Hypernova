@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "id": "ferrum",
+  "version": "${version}",
+  "name": "Ferrum Hypernova",
+  "description": "High-efficiency Minecraft Java optimization engine: Process less. Render more.",
+  "authors": [
+    "Ferrum Hypernova Contributors"
+  ],
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "dev.ferrum.FerrumMod"
+    ],
+    "client": [
+      "dev.ferrum.client.FerrumClientMod"
+    ]
+  },
+  "mixins": [
+    "ferrum.mixins.json",
+    {
+      "config": "ferrum.client.mixins.json",
+      "environment": "client"
+    }
+  ],
+  "depends": {
+    "fabricloader": ">=0.20.0",
+    "minecraft": "~26.3",
+    "java": ">=25",
+    "fabric-api": ">=0.168.0"
+  },
+  "suggests": {
+    "sodium": ">=0.9.4",
+    "lithium": ">=0.26.4",
+    "ferritecore": ">=9.0.0"
+  }
+}

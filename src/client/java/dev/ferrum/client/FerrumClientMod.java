@@ -1,0 +1,49 @@
+package dev.ferrum.client;
+
+import com.mojang.brigadier.Command;
+import dev.ferrum.FerrumMod;
+import dev.ferrum.compatibility.Capability;
+import dev.ferrum.core.FerrumKernel;
+import dev.ferrum.profiler.PulseEngine;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
+import net.minecraft.network.chat.Component;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.util.Locale;
+
+/**
+ * Client-only Fabric entrypoint for Ferrum Hypernova.
+ */
+public final class FerrumClientMod implements ClientModInitializer {
+    private static final Logger LOGGER = LoggerFactory.getLogger("Ferrum/Client");
+
+    @Override
+    public void onInitializeClient() {
+        FerrumKernel kernel = FerrumMod.ensureKernel();
+        boolean sodium = kernel.compatibility().isModPresent("sodium");
+        LOGGER.info("[Ferrum/Client] Client initialized (chunk.render={}, sodium={})",
+                kernel.compatibility().entry(Capability.CHUNK_RENDER).decision(), sodium);
+
+        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
+                dispatcher.register(ClientCommands.literal("ferrumclient")
+                        .then(ClientCommands.literal("pulse").executes(ctx -> {
+                            PulseEngine.Snapshot s = kernel.pulse().captureSnapshot();
+                            String msg = String.format(Locale.ROOT,
+                                    "[Ferrum Client] FPS avg=%.1f med=%.1f 1%%low=%.1f | p95=%.2fms p99=%.2fms | sections=%d (avg=%.2fms) | heap=%d MiB | %s",
+                                    s.frameStats().averageFps(), s.frameStats().medianFps(), s.frameStats().onePercentLowFps(),
+                                    s.frameStats().p95Ms(), s.frameStats().p99Ms(),
+                                    s.totalSectionCompiles(), s.sectionCompileStats().averageMs(),
+                                    s.memory().heapUsedMiB(), s.bottleneck());
+                            ctx.getSource().sendFeedback(Component.literal(msg));
+                            return Command.SINGLE_SUCCESS;
+                        }))
+                        .then(ClientCommands.literal("reset").executes(ctx -> {
+                            kernel.pulse().resetWindow();
+                            ctx.getSource().sendFeedback(Component.literal("[Ferrum Client] Pulse rolling window reset."));
+                            return Command.SINGLE_SUCCESS;
+                        }))));
+    }
+}
