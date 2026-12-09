@@ -2,6 +2,7 @@ package dev.ferrum.client.mixin;
 
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import dev.ferrum.client.render.FerrumMeshSliceCache;
+import net.minecraft.client.renderer.DynamicGpuData;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.client.renderer.chunk.CompiledSectionMesh;
 import net.minecraft.client.renderer.chunk.SectionCompiler;
@@ -44,6 +45,8 @@ public abstract class CompiledSectionMeshChunkRenderMixin implements FerrumMeshS
     private final long[] ferrum$ibOffset = new long[3];
     @Unique
     private final int[] ferrum$ibEpoch = new int[3];
+    @Unique
+    private final DynamicGpuData.IndexedDraw[] ferrum$lastIndexedDraw = new DynamicGpuData.IndexedDraw[3];
 
     @Inject(method = "<init>", at = @At("TAIL"))
     private void ferrum$populateDrawArray(TranslucencyPointOfView pov, SectionCompiler.Results results, long startNs, CallbackInfo ci) {
@@ -106,12 +109,28 @@ public abstract class CompiledSectionMeshChunkRenderMixin implements FerrumMeshS
     }
 
     @Override
+    public DynamicGpuData.IndexedDraw ferrum$getOrCreateIndexedDraw(int layerOrdinal, int indexCount, int firstIndex, int baseVertex, int baseInstance) {
+        DynamicGpuData.IndexedDraw prev = ferrum$lastIndexedDraw[layerOrdinal];
+        if (prev != null
+                && prev.baseInstance() == baseInstance
+                && prev.baseVertex() == baseVertex
+                && prev.firstIndex() == firstIndex
+                && prev.indexCount() == indexCount) {
+            return prev;
+        }
+        DynamicGpuData.IndexedDraw created = new DynamicGpuData.IndexedDraw(indexCount, 1, firstIndex, baseVertex, baseInstance);
+        ferrum$lastIndexedDraw[layerOrdinal] = created;
+        return created;
+    }
+
+    @Override
     public void ferrum$invalidateSlices() {
         for (int i = 0; i < ferrum$vb.length; i++) {
             ferrum$vb[i] = null;
             ferrum$vbEpoch[i] = 0;
             ferrum$ib[i] = null;
             ferrum$ibEpoch[i] = 0;
+            ferrum$lastIndexedDraw[i] = null;
         }
     }
 }

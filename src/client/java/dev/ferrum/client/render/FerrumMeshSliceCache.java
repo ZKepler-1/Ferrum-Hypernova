@@ -1,6 +1,7 @@
 package dev.ferrum.client.render;
 
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import net.minecraft.client.renderer.DynamicGpuData;
 import net.minecraft.client.renderer.chunk.SectionMesh;
 
 import java.util.concurrent.atomic.AtomicInteger;
@@ -33,6 +34,8 @@ public interface FerrumMeshSliceCache {
     long ferrum$getCachedIndexOffset(int layerOrdinal);
 
     void ferrum$cacheIndexSlice(int layerOrdinal, int epoch, GpuBuffer buffer, long offset);
+
+    DynamicGpuData.IndexedDraw ferrum$getOrCreateIndexedDraw(int layerOrdinal, int indexCount, int firstIndex, int baseVertex, int baseInstance);
 
     void ferrum$invalidateSlices();
 }

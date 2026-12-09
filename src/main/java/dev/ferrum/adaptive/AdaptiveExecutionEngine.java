@@ -116,10 +116,14 @@ public final class AdaptiveExecutionEngine {
         BucketState b = buckets[bucket];
         if (strategy == Strategy.JAVA_FAST) {
             b.javaSamples++;
-            b.javaEmaNs = (b.javaSamples == 1) ? durationNanos : (b.javaEmaNs * (1.0 - EMA_ALPHA) + durationNanos * EMA_ALPHA);
+            double clamped = (b.javaSamples >= 4 && b.javaEmaNs > 0.0)
+                    ? Math.min(durationNanos, b.javaEmaNs * 4.0) : durationNanos;
+            b.javaEmaNs = (b.javaSamples == 1) ? clamped : (b.javaEmaNs * (1.0 - EMA_ALPHA) + clamped * EMA_ALPHA);
         } else {
             b.nativeSamples++;
-            b.nativeEmaNs = (b.nativeSamples == 1) ? durationNanos : (b.nativeEmaNs * (1.0 - EMA_ALPHA) + durationNanos * EMA_ALPHA);
+            double clamped = (b.nativeSamples >= 4 && b.nativeEmaNs > 0.0)
+                    ? Math.min(durationNanos, b.nativeEmaNs * 4.0) : durationNanos;
+            b.nativeEmaNs = (b.nativeSamples == 1) ? clamped : (b.nativeEmaNs * (1.0 - EMA_ALPHA) + clamped * EMA_ALPHA);
         }
 
         if (b.javaSamples < WARMUP_PER_STRATEGY || b.nativeSamples < WARMUP_PER_STRATEGY) {

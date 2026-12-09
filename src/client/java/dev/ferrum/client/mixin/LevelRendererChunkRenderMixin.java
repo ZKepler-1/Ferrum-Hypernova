@@ -55,6 +55,30 @@ public abstract class LevelRendererChunkRenderMixin {
     private final Int2ObjectOpenHashMap<LevelRenderer.ChunkDrawGroup> ferrum$groupMap = new Int2ObjectOpenHashMap<>(32);
 
     @Unique
+    private final ArrayList<ArrayList<DynamicGpuData.IndexedDraw>> ferrum$drawListPool = new ArrayList<>(16);
+
+    @Unique
+    private int ferrum$drawListPoolCursor = 0;
+
+    @Unique
+    private int ferrum$prevDrawListsUsed = 0;
+
+    @Unique
+    private ArrayList<DynamicGpuData.IndexedDraw> ferrum$borrowDrawList(int initCap) {
+        int idx = this.ferrum$drawListPoolCursor++;
+        if (idx < this.ferrum$drawListPool.size()) {
+            ArrayList<DynamicGpuData.IndexedDraw> list = this.ferrum$drawListPool.get(idx);
+            list.clear();
+            return list;
+        }
+        ArrayList<DynamicGpuData.IndexedDraw> created = new ArrayList<>(initCap);
+        if (this.ferrum$drawListPool.size() < 64) {
+            this.ferrum$drawListPool.add(created);
+        }
+        return created;
+    }
+
+    @Unique
     private final FerrumDispatcherSliceAccess.ScratchSlice ferrum$scratchSlice = new FerrumDispatcherSliceAccess.ScratchSlice();
 
     @Unique
@@ -116,6 +140,8 @@ public abstract class LevelRendererChunkRenderMixin {
 
         Int2ObjectOpenHashMap<LevelRenderer.ChunkDrawGroup> groupMap = this.ferrum$groupMap;
         groupMap.clear();
+        // Clear any leftover lists from the previous frame beyond this frame's count at end of method
+        this.ferrum$drawListPoolCursor = 0;
         FerrumDispatcherSliceAccess sliceAccess = (FerrumDispatcherSliceAccess) dispatcher;
         FerrumDispatcherSliceAccess.ScratchSlice scratch = this.ferrum$scratchSlice;
 
@@ -210,17 +236,25 @@ public abstract class LevelRendererChunkRenderMixin {
                                 vb.slice(),
                                 ib != null ? ib.slice() : null,
                                 indexType,
-                                new ArrayList<>(initCap)
+                                ferrum$borrowDrawList(initCap)
                         );
                         groupMap.put(key, group);
                         layerLists[li].add(group);
                     }
 
-                    group.draws.add(new DynamicGpuData.IndexedDraw(indexCount, 1, firstIndex, baseVertex, sectionIndex));
+                    DynamicGpuData.IndexedDraw drawCmd = fastMesh != null
+                            ? fastMesh.ferrum$getOrCreateIndexedDraw(li, indexCount, firstIndex, baseVertex, sectionIndex)
+                            : new DynamicGpuData.IndexedDraw(indexCount, 1, firstIndex, baseVertex, sectionIndex);
+                    group.draws.add(drawCmd);
                 }
             }
         } finally {
             dispatcher.unlock();
+            int used = Math.min(this.ferrum$drawListPoolCursor, this.ferrum$drawListPool.size());
+            for (int i = used; i < this.ferrum$prevDrawListsUsed && i < this.ferrum$drawListPool.size(); i++) {
+                this.ferrum$drawListPool.get(i).clear();
+            }
+            this.ferrum$prevDrawListsUsed = used;
         }
         return maxIndices;
     }
