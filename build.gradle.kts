@@ -12,6 +12,9 @@ base {
 
 repositories {
     mavenCentral()
+    maven("https://maven.terraformersmc.com/releases/") {
+        name = "TerraformersMC"
+    }
 }
 
 loom {
@@ -55,6 +58,9 @@ dependencies {
     minecraft("com.mojang:minecraft:${providers.gradleProperty("minecraft_version").get()}")
     implementation("net.fabricmc:fabric-loader:${providers.gradleProperty("loader_version").get()}")
     implementation("net.fabricmc.fabric-api:fabric-api:${providers.gradleProperty("fabric_api_version").get()}")
+    "clientCompileOnly"("com.terraformersmc:modmenu:${providers.gradleProperty("modmenu_version").get()}") {
+        isTransitive = false
+    }
 
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")

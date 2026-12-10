@@ -5,6 +5,7 @@
   "plugin": "dev.ferrum.client.mixin.FerrumClientMixinPlugin",
   "client": [
     "MinecraftFrameMixin",
+    "DebugScreenOverlayMixin",
     "SectionCompilerTelemetryMixin",
     "ChunkSectionInfoChunkRenderMixin",
     "DynamicGpuDataChunkRenderMixin",

@@ -6,9 +6,8 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import dev.ferrum.benchmark.ServerBenchmarkSuite;
 import dev.ferrum.benchmark.ServerStressSuite;
 import dev.ferrum.cache.BiomeQueryCache;
-import dev.ferrum.compatibility.CompatibilityLedger;
+import dev.ferrum.core.FerrumCommandComponents;
 import dev.ferrum.core.FerrumKernel;
-import dev.ferrum.core.ModuleRegistry;
 import dev.ferrum.profiler.PulseEngine;
 import dev.ferrum.worldgen.MaterialDensityBufferPool;
 import net.fabricmc.api.ModInitializer;
@@ -22,7 +21,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.nio.file.Path;
-import java.util.Locale;
 
 /**
  * Common Fabric entrypoint for Ferrum Hypernova (client and dedicated server).
@@ -134,44 +132,18 @@ public final class FerrumMod implements ModInitializer {
                 dispatcher.register(Commands.literal("ferrum")
                         .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                         .then(Commands.literal("status").executes(ctx -> {
-                            FerrumKernel k = ensureKernel();
-                            StringBuilder sb = new StringBuilder("[Ferrum Hypernova ")
-                                    .append(FerrumKernel.VERSION)
-                                    .append("] profile=").append(k.config().profile())
-                                    .append(" passthrough=").append(k.isPassthrough());
-                            for (ModuleRegistry.Status s : k.modules().statuses()) {
-                                sb.append(" | ").append(s.id()).append("=").append(s.state());
-                            }
-                            sb.append(" | native=").append(k.nativeBridge().status());
-                            sb.append(" | adaptive=[").append(k.adaptive().summary()).append("]");
-                            if (!k.compatibility().detectedMods().isEmpty()) {
-                                sb.append(" | mods=").append(k.compatibility().detectedMods());
-                            }
-                            ctx.getSource().sendSuccess(() -> Component.literal(sb.toString()), false);
+                            ctx.getSource().sendSuccess(
+                                    () -> FerrumCommandComponents.formatStatus(ensureKernel(), "Server"), false);
                             return Command.SINGLE_SUCCESS;
                         }))
                         .then(Commands.literal("compat").executes(ctx -> {
-                            FerrumKernel k = ensureKernel();
-                            StringBuilder sb = new StringBuilder("[Ferrum Compat]");
-                            for (CompatibilityLedger.Entry e : k.compatibility().entries().values()) {
-                                sb.append("\n  ").append(e.capability().id())
-                                        .append(" -> ").append(e.decision())
-                                        .append(" (").append(e.owner()).append(": ").append(e.reason()).append(")");
-                            }
-                            ctx.getSource().sendSuccess(() -> Component.literal(sb.toString()), false);
+                            ctx.getSource().sendSuccess(
+                                    () -> FerrumCommandComponents.formatCompat(ensureKernel(), "Server"), false);
                             return Command.SINGLE_SUCCESS;
                         }))
                         .then(Commands.literal("pulse").executes(ctx -> {
                             PulseEngine.Snapshot s = ensureKernel().pulse().captureSnapshot();
-                            String msg = String.format(Locale.ROOT,
-                                    "[Ferrum Pulse] MSPT avg=%.2fms med=%.2fms p95=%.2fms p99=%.2fms (%d ticks) | Heap=%d/%d MiB | Direct=%d MiB | GC=%d (%dms) | %s",
-                                    s.tickStats().averageMs(), s.tickStats().medianMs(),
-                                    s.tickStats().p95Ms(), s.tickStats().p99Ms(),
-                                    s.tickStats().count(),
-                                    s.memory().heapUsedMiB(), s.memory().heapMaxBytes() / (1024L * 1024L),
-                                    s.memory().directUsedMiB(),
-                                    s.memory().gcCount(), s.memory().gcTimeMs(), s.bottleneck());
-                            ctx.getSource().sendSuccess(() -> Component.literal(msg), false);
+                            ctx.getSource().sendSuccess(() -> FerrumCommandComponents.formatServerPulse(s), false);
                             return Command.SINGLE_SUCCESS;
                         }))
                         .then(Commands.literal("bench")
@@ -186,7 +158,8 @@ public final class FerrumMod implements ModInitializer {
 
     private static int runBench(net.minecraft.commands.CommandSourceStack source, String label, int trials) {
         if ((source.isPlayer() || source.getEntity() != null) && !Boolean.getBoolean("ferrum.enableBenchCommand")) {
-            source.sendFailure(Component.literal(
+            source.sendFailure(Component.translatableWithFallback(
+                    "ferrum.cmd.bench.blocked",
                     "[Ferrum] /ferrum bench synchronously modifies world blocks and stalls the server tick thread. "
                             + "Run it from the server console or launch with -Dferrum.enableBenchCommand=true on a disposable test world."
             ));

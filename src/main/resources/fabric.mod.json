@@ -22,6 +22,9 @@
     ],
     "client": [
       "dev.ferrum.client.FerrumClientMod"
+    ],
+    "modmenu": [
+      "dev.ferrum.client.compat.FerrumModMenuIntegration"
     ]
   },
   "mixins": [
