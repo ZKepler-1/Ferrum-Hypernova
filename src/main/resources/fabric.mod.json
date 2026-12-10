@@ -7,7 +7,13 @@
   "authors": [
     "Ferrum Hypernova Contributors"
   ],
+  "contact": {
+    "homepage": "https://github.com/ferrum-hypernova/Ferrum-Hypernova",
+    "sources": "https://github.com/ferrum-hypernova/Ferrum-Hypernova",
+    "issues": "https://github.com/ferrum-hypernova/Ferrum-Hypernova/issues"
+  },
   "license": "MIT",
+  "icon": "assets/ferrum/icon.png",
   "environment": "*",
   "accessWidener": "ferrum.accesswidener",
   "entrypoints": {
@@ -34,6 +40,19 @@
   "suggests": {
     "sodium": ">=0.9.4",
     "lithium": ">=0.26.4",
-    "ferritecore": ">=9.0.0"
+    "ferritecore": ">=9.0.0",
+    "iris": ">=1.12.3",
+    "modmenu": ">=21.0.0"
+  },
+  "breaks": {
+    "iris": "<1.12.3"
+  },
+  "custom": {
+    "modmenu": {
+      "links": {
+        "modmenu.github_releases": "https://github.com/ferrum-hypernova/Ferrum-Hypernova/releases"
+      },
+      "update_checker": false
+    }
   }
 }

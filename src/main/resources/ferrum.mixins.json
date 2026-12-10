@@ -4,6 +4,7 @@
   "compatibilityLevel": "JAVA_25",
   "plugin": "dev.ferrum.mixin.FerrumMixinPlugin",
   "mixins": [
+    "SystemReportMixin",
     "MinecraftServerTickMixin",
     "ShapesOptimizationMixin",
     "BiomeManagerOptimizationMixin",

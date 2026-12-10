@@ -45,7 +45,7 @@ public final class FerrumMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
-        if (mixinClassName.endsWith("MinecraftServerTickMixin")) {
+        if (mixinClassName.endsWith("MinecraftServerTickMixin") || mixinClassName.endsWith("SystemReportMixin")) {
             return true;
         }
         if (passthrough) {
