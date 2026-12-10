@@ -11,6 +11,7 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallba
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.minecraft.network.chat.Component;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,8 +33,9 @@ public final class FerrumClientMod implements ClientModInitializer {
                 kernel.compatibility().entry(Capability.CHUNK_RENDER).decision(), sodium,
                 kernel.config().clientNativePolicy(), kernel.config().shouldGuardClientRenderBoost());
 
-        ClientChunkEvents.CHUNK_LOAD.register((world, chunk) -> BiomeQueryCache.bumpEpoch());
-        ClientChunkEvents.CHUNK_UNLOAD.register((world, chunk) -> BiomeQueryCache.bumpEpoch());
+        ClientChunkEvents.CHUNK_LOAD.register((world, chunk) -> BiomeQueryCache.bumpClientEpoch());
+        ClientChunkEvents.CHUNK_UNLOAD.register((world, chunk) -> BiomeQueryCache.bumpClientEpoch());
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> BiomeQueryCache.clearAll());
         ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> BiomeQueryCache.clearAll());
 
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->

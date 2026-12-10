@@ -9,28 +9,30 @@ import java.nio.file.Path;
 import java.util.Properties;
 
 /**
- * Persistent, reversible configuration for Ferrum Hypernova (schema v2, backward-compatible with v1).
+ * Persistent, reversible configuration for Ferrum Hypernova (schema v3, auto-migrating from v1/v2).
  * Every optimization feature has an explicit toggle and system-property override.
  */
 public final class FerrumConfig {
-    public static final int SCHEMA_VERSION = 2;
+    public static final int SCHEMA_VERSION = 3;
 
-    private PerformanceProfile profile = PerformanceProfile.BALANCED;
-    private ClientNativePolicy clientNativePolicy = ClientNativePolicy.AUTO;
-    private boolean telemetryEnabled = true;
-    private boolean telemetryPeriodicLog = false;
-    private int telemetryLogIntervalSeconds = 30;
-    private boolean nativeAccelerationEnabled = true;
-    private boolean adaptiveExecutionEnabled = true;
-    private boolean shapeCacheEnabled = true;
-    private boolean biomeOptimizationEnabled = true;
-    private boolean chunkLightOptimizationEnabled = true;
-    private boolean renderCullingOptimizationEnabled = true;
-    private boolean memoryOptimizationEnabled = true;
-    private boolean worldgenNoiseOptimizationEnabled = true;
-    private boolean strictCompatDelegation = false;
-    private int schedulerMaxThreads = 0; // 0 = auto (bounded heuristic, lazy pool)
-    private int cacheMemoryBudgetMiB = 8;
+    private int loadedSchemaVersion = SCHEMA_VERSION;
+    private volatile PerformanceProfile profile = PerformanceProfile.BALANCED;
+    private volatile ClientNativePolicy clientNativePolicy = ClientNativePolicy.AUTO;
+    private volatile boolean hudF3InfoEnabled = true;
+    private volatile boolean telemetryEnabled = true;
+    private volatile boolean telemetryPeriodicLog = false;
+    private volatile int telemetryLogIntervalSeconds = 30;
+    private volatile boolean nativeAccelerationEnabled = true;
+    private volatile boolean adaptiveExecutionEnabled = true;
+    private volatile boolean shapeCacheEnabled = true;
+    private volatile boolean biomeOptimizationEnabled = true;
+    private volatile boolean chunkLightOptimizationEnabled = true;
+    private volatile boolean renderCullingOptimizationEnabled = true;
+    private volatile boolean memoryOptimizationEnabled = true;
+    private volatile boolean worldgenNoiseOptimizationEnabled = true;
+    private volatile boolean strictCompatDelegation = false;
+    private volatile int schedulerMaxThreads = 0; // 0 = auto (bounded heuristic, lazy pool)
+    private volatile int cacheMemoryBudgetMiB = 8;
 
     public static boolean isPassthroughMode() {
         String prop = System.getProperty("ferrum.passthrough",
@@ -48,6 +50,10 @@ public final class FerrumConfig {
             try (Reader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
                 cfg.readFrom(reader);
             }
+            if (cfg.loadedSchemaVersion < SCHEMA_VERSION) {
+                cfg.save(path);
+                cfg.loadedSchemaVersion = SCHEMA_VERSION;
+            }
         } else {
             cfg.save(path);
         }
@@ -58,8 +64,10 @@ public final class FerrumConfig {
     public void readFrom(Reader reader) throws IOException {
         Properties p = new Properties();
         p.load(reader);
+        loadedSchemaVersion = parseInt(p, "schemaVersion", 0);
         profile = PerformanceProfile.parseOrDefault(p.getProperty("profile"), PerformanceProfile.BALANCED);
         clientNativePolicy = ClientNativePolicy.parseOrDefault(p.getProperty("native.clientPolicy"), ClientNativePolicy.AUTO);
+        hudF3InfoEnabled = parseBool(p, "hud.f3Info", hudF3InfoEnabled);
         telemetryEnabled = parseBool(p, "telemetry.enabled", telemetryEnabled);
         telemetryPeriodicLog = parseBool(p, "telemetry.periodicLog", telemetryPeriodicLog);
         telemetryLogIntervalSeconds = clamp(parseInt(p, "telemetry.logIntervalSeconds", telemetryLogIntervalSeconds), 5, 3600);
@@ -86,9 +94,11 @@ public final class FerrumConfig {
             writer.write("# Set any opt.* flag to false to revert that optimization to vanilla behavior.\n");
             writer.write("# profile: CONSERVATIVE | BALANCED | AGGRESSIVE\n");
             writer.write("# native.clientPolicy: AUTO | JAVA_PREFERRED | FORCE_NATIVE\n");
+            writer.write("# hud.f3Info: show compact Ferrum status line on the F3 debug screen (live)\n");
             writer.write("schemaVersion=" + SCHEMA_VERSION + "\n");
             writer.write("profile=" + profile.name() + "\n");
             writer.write("native.clientPolicy=" + clientNativePolicy.name() + "\n");
+            writer.write("hud.f3Info=" + hudF3InfoEnabled + "\n");
             writer.write("telemetry.enabled=" + telemetryEnabled + "\n");
             writer.write("telemetry.periodicLog=" + telemetryPeriodicLog + "\n");
             writer.write("telemetry.logIntervalSeconds=" + telemetryLogIntervalSeconds + "\n");
@@ -122,6 +132,8 @@ public final class FerrumConfig {
             } catch (NumberFormatException ignored) {}
         }
         strictCompatDelegation = overrideBool("ferrum.compat.strictDelegate", strictCompatDelegation);
+        hudF3InfoEnabled = overrideBool("ferrum.hud.f3Info", hudF3InfoEnabled);
+        telemetryEnabled = overrideBool("ferrum.telemetry.enabled", telemetryEnabled);
 
         if (isPassthroughMode()) {
             nativeAccelerationEnabled = false;
@@ -199,8 +211,10 @@ public final class FerrumConfig {
         return Integer.highestOneBit(value);
     }
 
+    public int loadedSchemaVersion() { return loadedSchemaVersion; }
     public PerformanceProfile profile() { return profile; }
     public ClientNativePolicy clientNativePolicy() { return clientNativePolicy; }
+    public boolean hudF3InfoEnabled() { return hudF3InfoEnabled; }
     public boolean telemetryEnabled() { return telemetryEnabled; }
     public boolean telemetryPeriodicLog() { return telemetryPeriodicLog; }
     public int telemetryLogIntervalSeconds() { return telemetryLogIntervalSeconds; }
@@ -218,11 +232,63 @@ public final class FerrumConfig {
 
     public FerrumConfig withProfile(PerformanceProfile v) { this.profile = v; return this; }
     public FerrumConfig withClientNativePolicy(ClientNativePolicy v) { this.clientNativePolicy = v; return this; }
+    public FerrumConfig withHudF3InfoEnabled(boolean v) { this.hudF3InfoEnabled = v; return this; }
+    public FerrumConfig withTelemetryEnabled(boolean v) { this.telemetryEnabled = v; return this; }
+    public FerrumConfig withTelemetryPeriodicLog(boolean v) { this.telemetryPeriodicLog = v; return this; }
     public FerrumConfig withCacheMemoryBudgetMiB(int v) { this.cacheMemoryBudgetMiB = clamp(v, 1, 64); return this; }
     public FerrumConfig withNativeEnabled(boolean v) { this.nativeAccelerationEnabled = v; return this; }
+    public FerrumConfig withAdaptiveExecutionEnabled(boolean v) { this.adaptiveExecutionEnabled = v; return this; }
     public FerrumConfig withShapeCacheEnabled(boolean v) { this.shapeCacheEnabled = v; return this; }
     public FerrumConfig withBiomeOptimizationEnabled(boolean v) { this.biomeOptimizationEnabled = v; return this; }
+    public FerrumConfig withChunkLightOptimizationEnabled(boolean v) { this.chunkLightOptimizationEnabled = v; return this; }
+    public FerrumConfig withRenderCullingOptimizationEnabled(boolean v) { this.renderCullingOptimizationEnabled = v; return this; }
+    public FerrumConfig withMemoryOptimizationEnabled(boolean v) { this.memoryOptimizationEnabled = v; return this; }
+    public FerrumConfig withWorldgenNoiseOptimizationEnabled(boolean v) { this.worldgenNoiseOptimizationEnabled = v; return this; }
     public FerrumConfig withStrictCompatDelegation(boolean v) { this.strictCompatDelegation = v; return this; }
+
+    // Live-safe runtime setters (changes apply immediately via FerrumKernel.applyLiveConfig())
+    public void setTelemetryEnabled(boolean v) { this.telemetryEnabled = v; }
+    public void setTelemetryPeriodicLog(boolean v) { this.telemetryPeriodicLog = v; }
+    public void setHudF3InfoEnabled(boolean v) { this.hudF3InfoEnabled = v; }
+    public void setClientNativePolicy(ClientNativePolicy v) { this.clientNativePolicy = v != null ? v : ClientNativePolicy.AUTO; }
+    public void setAdaptiveExecutionEnabled(boolean v) { this.adaptiveExecutionEnabled = v; }
+
+    public FerrumConfig copy() {
+        FerrumConfig c = new FerrumConfig();
+        c.loadedSchemaVersion = this.loadedSchemaVersion;
+        c.profile = this.profile;
+        c.clientNativePolicy = this.clientNativePolicy;
+        c.hudF3InfoEnabled = this.hudF3InfoEnabled;
+        c.telemetryEnabled = this.telemetryEnabled;
+        c.telemetryPeriodicLog = this.telemetryPeriodicLog;
+        c.telemetryLogIntervalSeconds = this.telemetryLogIntervalSeconds;
+        c.nativeAccelerationEnabled = this.nativeAccelerationEnabled;
+        c.adaptiveExecutionEnabled = this.adaptiveExecutionEnabled;
+        c.shapeCacheEnabled = this.shapeCacheEnabled;
+        c.biomeOptimizationEnabled = this.biomeOptimizationEnabled;
+        c.chunkLightOptimizationEnabled = this.chunkLightOptimizationEnabled;
+        c.renderCullingOptimizationEnabled = this.renderCullingOptimizationEnabled;
+        c.memoryOptimizationEnabled = this.memoryOptimizationEnabled;
+        c.worldgenNoiseOptimizationEnabled = this.worldgenNoiseOptimizationEnabled;
+        c.strictCompatDelegation = this.strictCompatDelegation;
+        c.schedulerMaxThreads = this.schedulerMaxThreads;
+        c.cacheMemoryBudgetMiB = this.cacheMemoryBudgetMiB;
+        return c;
+    }
+
+    public boolean differsInRestartRequiredOptions(FerrumConfig other) {
+        return this.profile != other.profile
+                || this.cacheMemoryBudgetMiB != other.cacheMemoryBudgetMiB
+                || this.nativeAccelerationEnabled != other.nativeAccelerationEnabled
+                || this.shapeCacheEnabled != other.shapeCacheEnabled
+                || this.biomeOptimizationEnabled != other.biomeOptimizationEnabled
+                || this.chunkLightOptimizationEnabled != other.chunkLightOptimizationEnabled
+                || this.renderCullingOptimizationEnabled != other.renderCullingOptimizationEnabled
+                || this.memoryOptimizationEnabled != other.memoryOptimizationEnabled
+                || this.worldgenNoiseOptimizationEnabled != other.worldgenNoiseOptimizationEnabled
+                || this.strictCompatDelegation != other.strictCompatDelegation
+                || this.schedulerMaxThreads != other.schedulerMaxThreads;
+    }
 
     private static boolean parseBool(Properties p, String key, boolean fallback) {
         String v = p.getProperty(key);

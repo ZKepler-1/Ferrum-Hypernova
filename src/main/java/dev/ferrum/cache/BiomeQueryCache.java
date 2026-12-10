@@ -22,7 +22,8 @@ public final class BiomeQueryCache {
     private static volatile int configuredMask = DEFAULT_TABLE_SIZE - 1;
 
     private static final AtomicLong NEXT_MANAGER_ID = new AtomicLong(1L);
-    private static final AtomicLong GLOBAL_EPOCH = new AtomicLong(1L);
+    private static final AtomicLong SERVER_EPOCH = new AtomicLong(1L);
+    private static final AtomicLong CLIENT_EPOCH = new AtomicLong(1L);
     private static final CopyOnWriteArrayList<WeakReference<BiomeQueryCache>> INSTANCES = new CopyOnWriteArrayList<>();
 
     private static final ThreadLocal<BiomeQueryCache> LOCAL = ThreadLocal.withInitial(() -> {
@@ -106,18 +107,39 @@ public final class BiomeQueryCache {
     }
 
     public static long currentEpoch() {
-        return GLOBAL_EPOCH.get();
+        return SERVER_EPOCH.get();
+    }
+
+    public static long currentEpoch(boolean clientSide) {
+        return clientSide ? CLIENT_EPOCH.get() : SERVER_EPOCH.get();
+    }
+
+    public static long currentServerEpoch() {
+        return SERVER_EPOCH.get();
+    }
+
+    public static long currentClientEpoch() {
+        return CLIENT_EPOCH.get();
     }
 
     public static void bumpEpoch() {
-        GLOBAL_EPOCH.incrementAndGet();
+        SERVER_EPOCH.incrementAndGet();
+    }
+
+    public static void bumpServerEpoch() {
+        SERVER_EPOCH.incrementAndGet();
+    }
+
+    public static void bumpClientEpoch() {
+        CLIENT_EPOCH.incrementAndGet();
     }
 
     /**
-     * Releases all cached biome references across every live thread (called on server stop / world unload).
+     * Releases all cached biome references across every live thread (called on server stop / disconnect).
      */
     public static void clearAll() {
-        GLOBAL_EPOCH.incrementAndGet();
+        SERVER_EPOCH.incrementAndGet();
+        CLIENT_EPOCH.incrementAndGet();
         Iterator<WeakReference<BiomeQueryCache>> it = INSTANCES.iterator();
         while (it.hasNext()) {
             WeakReference<BiomeQueryCache> ref = it.next();

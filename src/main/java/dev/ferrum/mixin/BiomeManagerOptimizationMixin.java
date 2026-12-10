@@ -2,6 +2,7 @@ package dev.ferrum.mixin;
 
 import dev.ferrum.cache.BiomeQueryCache;
 import net.minecraft.core.Holder;
+import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeManager;
 import net.minecraft.world.level.biome.BiomeResolver;
@@ -13,6 +14,7 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
  * Zero-boxing, leak-free two-tier thread-local biome cache + bit-exact Voronoi fiddle math.
@@ -37,9 +39,20 @@ public abstract class BiomeManagerOptimizationMixin {
     @Unique
     private long ferrum$managerId;
 
+    @Unique
+    private boolean ferrum$clientSide;
+
     @Inject(method = "<init>", at = @At("TAIL"))
     private void ferrum$assignId(BiomeResolver source, long seed, CallbackInfo ci) {
         this.ferrum$managerId = BiomeQueryCache.allocateManagerId();
+        this.ferrum$clientSide = source instanceof LevelReader reader && reader.isClientSide();
+    }
+
+    @Inject(method = "withDifferentSource", at = @At("RETURN"))
+    private void ferrum$propagateSide(BiomeResolver source, CallbackInfoReturnable<BiomeManager> cir) {
+        if (!(source instanceof LevelReader) && this.ferrum$clientSide) {
+            ((BiomeManagerOptimizationMixin) (Object) cir.getReturnValue()).ferrum$clientSide = true;
+        }
     }
 
     /**
@@ -51,7 +64,7 @@ public abstract class BiomeManagerOptimizationMixin {
     public Holder<Biome> getBiome(int x, int y, int z) {
         BiomeQueryCache cache = BiomeQueryCache.local();
         long id = this.ferrum$managerId;
-        long epoch = BiomeQueryCache.currentEpoch();
+        long epoch = BiomeQueryCache.currentEpoch(this.ferrum$clientSide);
 
         int bIdx = cache.indexFor(id, x, y, z);
         Object bHit = cache.probeBlock(bIdx, id, epoch, x, y, z);

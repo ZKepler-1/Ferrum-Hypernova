@@ -54,7 +54,7 @@ public final class AdaptiveExecutionEngine {
         long rollbacks = 0L;
     }
 
-    private final boolean enabled;
+    private volatile boolean enabled;
     private final double switchHysteresis;
     private volatile boolean clientBoostGuard = false;
     private final BucketState[] buckets = new BucketState[BUCKET_COUNT];
@@ -77,6 +77,14 @@ public final class AdaptiveExecutionEngine {
      * routes background noise kernels to JAVA_FAST so multi-threaded 256-bit AVX2 execution
      * does not throttle the single-core render thread's boost frequency under PPT/TDP limits.
      */
+    public void setEnabled(boolean enabled) {
+        this.enabled = enabled;
+    }
+
+    public boolean isEnabled() {
+        return this.enabled;
+    }
+
     public void setClientBoostGuard(boolean active) {
         this.clientBoostGuard = active;
     }

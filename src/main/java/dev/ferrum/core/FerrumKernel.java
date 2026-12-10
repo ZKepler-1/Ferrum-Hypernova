@@ -17,6 +17,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.nio.file.Path;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
 /**
@@ -31,6 +32,7 @@ public final class FerrumKernel {
     private static final Logger LOGGER = LoggerFactory.getLogger("Ferrum/Core");
     private static volatile FerrumKernel instance;
 
+    private final Path configPath;
     private final FerrumConfig config;
     private final HardwareCapabilities hardware;
     private final CompatibilityLedger compatibility;
@@ -43,13 +45,16 @@ public final class FerrumKernel {
     private final boolean passthrough;
     private volatile boolean clientEnvironment = false;
     private volatile boolean clientWorldRenderActive = false;
+    private final AtomicInteger stateRevision = new AtomicInteger(1);
     private boolean started = false;
 
     private FerrumKernel(
+            Path configPath,
             FerrumConfig config,
             HardwareCapabilities hardware,
             CompatibilityLedger compatibility
     ) {
+        this.configPath = configPath;
         this.config = config;
         this.hardware = hardware;
         this.compatibility = compatibility;
@@ -90,13 +95,37 @@ public final class FerrumKernel {
     }
 
     private void refreshClientBoostGuard() {
-        if (!clientEnvironment) {
-            adaptive.setClientBoostGuard(false);
-            return;
+        boolean guard = clientEnvironment
+                && (config.clientNativePolicy() == ClientNativePolicy.JAVA_PREFERRED
+                || (clientWorldRenderActive && config.shouldGuardClientRenderBoost()));
+        if (adaptive.isClientBoostGuardActive() != guard) {
+            adaptive.setClientBoostGuard(guard);
+            stateRevision.incrementAndGet();
         }
-        boolean guard = config.clientNativePolicy() == ClientNativePolicy.JAVA_PREFERRED
-                || (clientWorldRenderActive && config.shouldGuardClientRenderBoost());
-        adaptive.setClientBoostGuard(guard);
+    }
+
+    /**
+     * Propagates live-safe configuration toggles immediately to telemetry, adaptive dispatch,
+     * and client boost guard, bumping {@link #stateRevision()} so cached HUD lines refresh lazily.
+     */
+    public synchronized void applyLiveConfig() {
+        pulse.setEnabled(config.telemetryEnabled());
+        if (config.telemetryEnabled() && config.telemetryPeriodicLog()) {
+            pulse.startPeriodicReporter(config.telemetryLogIntervalSeconds());
+        } else {
+            pulse.stop();
+        }
+        adaptive.setEnabled(!passthrough && config.adaptiveExecutionEnabled());
+        refreshClientBoostGuard();
+        stateRevision.incrementAndGet();
+    }
+
+    public Path configPath() {
+        return configPath;
+    }
+
+    public int stateRevision() {
+        return stateRevision.get();
     }
 
     public static synchronized FerrumKernel bootstrap(
@@ -116,7 +145,7 @@ public final class FerrumKernel {
         }
         HardwareCapabilities hw = HardwareCapabilities.detect();
         CompatibilityLedger ledger = new CompatibilityLedger(modVersionLookup, cfg.strictCompatDelegation());
-        FerrumKernel kernel = new FerrumKernel(cfg, hw, ledger);
+        FerrumKernel kernel = new FerrumKernel(configPath, cfg, hw, ledger);
         kernel.startCore();
         instance = kernel;
         return kernel;
@@ -205,6 +234,7 @@ public final class FerrumKernel {
         });
 
         modules.startAll(this);
+        stateRevision.incrementAndGet();
         LOGGER.info("[Ferrum] Core modules: {} active, {} skipped, {} failed | Native: {}",
                 modules.countByState(ModuleRegistry.State.ACTIVE),
                 modules.countByState(ModuleRegistry.State.SKIPPED),

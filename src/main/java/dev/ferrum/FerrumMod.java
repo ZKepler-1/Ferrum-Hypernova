@@ -52,10 +52,10 @@ public final class FerrumMod implements ModInitializer {
     private static void registerCacheInvalidationHooks() {
         ServerChunkEvents.CHUNK_LOAD.register((world, chunk, generated) -> {
             if (!generated) {
-                BiomeQueryCache.bumpEpoch();
+                BiomeQueryCache.bumpServerEpoch();
             }
         });
-        ServerChunkEvents.CHUNK_UNLOAD.register((world, chunk) -> BiomeQueryCache.bumpEpoch());
+        ServerChunkEvents.CHUNK_UNLOAD.register((world, chunk) -> BiomeQueryCache.bumpServerEpoch());
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
             BiomeQueryCache.clearAll();
             MaterialDensityBufferPool.clearAll();
@@ -132,6 +132,7 @@ public final class FerrumMod implements ModInitializer {
     private static void registerCommands() {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
                 dispatcher.register(Commands.literal("ferrum")
+                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                         .then(Commands.literal("status").executes(ctx -> {
                             FerrumKernel k = ensureKernel();
                             StringBuilder sb = new StringBuilder("[Ferrum Hypernova ")
@@ -174,6 +175,7 @@ public final class FerrumMod implements ModInitializer {
                             return Command.SINGLE_SUCCESS;
                         }))
                         .then(Commands.literal("bench")
+                                .requires(Commands.hasPermission(Commands.LEVEL_OWNERS))
                                 .then(Commands.argument("label", StringArgumentType.word())
                                         .executes(ctx -> runBench(ctx.getSource(), StringArgumentType.getString(ctx, "label"), 3))
                                         .then(Commands.argument("trials", IntegerArgumentType.integer(1, 20))
@@ -183,6 +185,13 @@ public final class FerrumMod implements ModInitializer {
     }
 
     private static int runBench(net.minecraft.commands.CommandSourceStack source, String label, int trials) {
+        if ((source.isPlayer() || source.getEntity() != null) && !Boolean.getBoolean("ferrum.enableBenchCommand")) {
+            source.sendFailure(Component.literal(
+                    "[Ferrum] /ferrum bench synchronously modifies world blocks and stalls the server tick thread. "
+                            + "Run it from the server console or launch with -Dferrum.enableBenchCommand=true on a disposable test world."
+            ));
+            return 0;
+        }
         Path reportsDir = FabricLoader.getInstance().getGameDir().resolve("reports");
         ServerBenchmarkSuite.SuiteReport report = ServerBenchmarkSuite.run(source.getLevel(), reportsDir, label, trials);
         source.sendSuccess(() -> Component.literal(report.formatSummary()), false);

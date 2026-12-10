@@ -4,6 +4,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -61,5 +63,84 @@ class FerrumConfigTest {
 
         assertFalse(FerrumConfig.defaults().withClientNativePolicy(ClientNativePolicy.FORCE_NATIVE).shouldGuardClientRenderBoost());
         assertTrue(aggressive16.withClientNativePolicy(ClientNativePolicy.JAVA_PREFERRED).shouldGuardClientRenderBoost());
+    }
+
+    @Test
+    void autoMigratesSchemaV1ToV3PreservingCustomValues(@TempDir Path dir) throws IOException {
+        Path file = dir.resolve("ferrum-hypernova.properties");
+        Files.writeString(file, """
+                schemaVersion=1
+                profile=AGGRESSIVE
+                telemetry.enabled=false
+                opt.biome=false
+                memory.cacheBudgetMiB=16
+                """, StandardCharsets.UTF_8);
+
+        FerrumConfig loaded = FerrumConfig.loadOrCreate(file);
+        assertEquals(FerrumConfig.SCHEMA_VERSION, loaded.loadedSchemaVersion());
+        assertEquals(PerformanceProfile.AGGRESSIVE, loaded.profile());
+        assertEquals(ClientNativePolicy.AUTO, loaded.clientNativePolicy());
+        assertTrue(loaded.hudF3InfoEnabled());
+        assertFalse(loaded.telemetryEnabled());
+        assertFalse(loaded.biomeOptimizationEnabled());
+        assertEquals(16, loaded.cacheMemoryBudgetMiB());
+
+        String saved = Files.readString(file, StandardCharsets.UTF_8);
+        assertTrue(saved.contains("schemaVersion=" + FerrumConfig.SCHEMA_VERSION));
+        assertTrue(saved.contains("hud.f3Info=true"));
+        assertTrue(saved.contains("native.clientPolicy=AUTO"));
+        assertTrue(saved.contains("profile=AGGRESSIVE"));
+        assertTrue(saved.contains("opt.biome=false"));
+    }
+
+    @Test
+    void autoMigratesSchemaV2ToV3WithoutPersistingSystemOverrides(@TempDir Path dir) throws IOException {
+        Path file = dir.resolve("ferrum-hypernova.properties");
+        Files.writeString(file, """
+                schemaVersion=2
+                profile=CONSERVATIVE
+                native.clientPolicy=JAVA_PREFERRED
+                compat.strictDelegate=true
+                opt.chunkLight=false
+                memory.cacheBudgetMiB=4
+                """, StandardCharsets.UTF_8);
+
+        System.setProperty("ferrum.hud.f3Info", "false");
+        try {
+            FerrumConfig loaded = FerrumConfig.loadOrCreate(file);
+            assertEquals(FerrumConfig.SCHEMA_VERSION, loaded.loadedSchemaVersion());
+            assertEquals(PerformanceProfile.CONSERVATIVE, loaded.profile());
+            assertEquals(ClientNativePolicy.JAVA_PREFERRED, loaded.clientNativePolicy());
+            assertTrue(loaded.strictCompatDelegation());
+            assertFalse(loaded.chunkLightOptimizationEnabled());
+            assertEquals(4, loaded.cacheMemoryBudgetMiB());
+            assertFalse(loaded.hudF3InfoEnabled()); // system override active in memory
+        } finally {
+            System.clearProperty("ferrum.hud.f3Info");
+        }
+
+        String saved = Files.readString(file, StandardCharsets.UTF_8);
+        assertTrue(saved.contains("schemaVersion=" + FerrumConfig.SCHEMA_VERSION));
+        assertTrue(saved.contains("hud.f3Info=true")); // transient override NOT persisted
+        assertTrue(saved.contains("native.clientPolicy=JAVA_PREFERRED"));
+        assertTrue(saved.contains("compat.strictDelegate=true"));
+        assertTrue(saved.contains("opt.chunkLight=false"));
+    }
+
+    @Test
+    void liveSettersAndCopyDetectRestartRequiredDifferences() {
+        FerrumConfig base = FerrumConfig.defaults();
+        FerrumConfig copy = base.copy();
+        assertFalse(base.differsInRestartRequiredOptions(copy));
+
+        copy.setHudF3InfoEnabled(false);
+        copy.setTelemetryEnabled(false);
+        copy.setTelemetryPeriodicLog(true);
+        copy.setClientNativePolicy(ClientNativePolicy.FORCE_NATIVE);
+        copy.setAdaptiveExecutionEnabled(false);
+        assertFalse(base.differsInRestartRequiredOptions(copy));
+
+        copy.withCacheMemoryBudgetMiB(16);
+        assertTrue(base.differsInRestartRequiredOptions(copy));
     }
 }

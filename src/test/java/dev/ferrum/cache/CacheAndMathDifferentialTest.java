@@ -67,6 +67,46 @@ class CacheAndMathDifferentialTest {
     }
 
     @Test
+    void clientEpochBumpDoesNotInvalidateServerBiomeEntries() {
+        long serverMgr = BiomeQueryCache.allocateManagerId();
+        long clientMgr = BiomeQueryCache.allocateManagerId();
+        BiomeQueryCache cache = BiomeQueryCache.local();
+
+        long srvEpochBefore = BiomeQueryCache.currentEpoch(false);
+        long cliEpochBefore = BiomeQueryCache.currentEpoch(true);
+
+        int sIdx = cache.indexFor(serverMgr, 32, 70, -16);
+        int sqIdx = cache.indexFor(serverMgr, 8, 17, -4);
+        int cIdx = cache.indexFor(clientMgr, 32, 70, -16);
+
+        Object taiga = new Object();
+        Object desert = new Object();
+        cache.storeBlock(sIdx, serverMgr, srvEpochBefore, 32, 70, -16, taiga);
+        cache.storeQuart(sqIdx, serverMgr, srvEpochBefore, 8, 17, -4, taiga);
+        cache.storeBlock(cIdx, clientMgr, cliEpochBefore, 32, 70, -16, desert);
+
+        BiomeQueryCache.bumpClientEpoch();
+        long srvEpochAfterClientBump = BiomeQueryCache.currentEpoch(false);
+        long cliEpochAfterClientBump = BiomeQueryCache.currentEpoch(true);
+
+        assertEquals(srvEpochBefore, srvEpochAfterClientBump);
+        assertTrue(cliEpochAfterClientBump > cliEpochBefore);
+        assertSame(taiga, cache.probeBlock(sIdx, serverMgr, srvEpochAfterClientBump, 32, 70, -16));
+        assertSame(taiga, cache.probeQuart(sqIdx, serverMgr, srvEpochAfterClientBump, 8, 17, -4));
+        assertNull(cache.probeBlock(cIdx, clientMgr, cliEpochAfterClientBump, 32, 70, -16));
+
+        // Server bump leaves freshly populated client entries intact
+        cache.storeBlock(cIdx, clientMgr, cliEpochAfterClientBump, 32, 70, -16, desert);
+        BiomeQueryCache.bumpServerEpoch();
+        assertNull(cache.probeBlock(sIdx, serverMgr, BiomeQueryCache.currentEpoch(false), 32, 70, -16));
+        assertSame(desert, cache.probeBlock(cIdx, clientMgr, BiomeQueryCache.currentEpoch(true), 32, 70, -16));
+
+        // clearAll() invalidates both sides
+        BiomeQueryCache.clearAll();
+        assertNull(cache.probeBlock(cIdx, clientMgr, BiomeQueryCache.currentEpoch(true), 32, 70, -16));
+    }
+
+    @Test
     void biomeGetFiddleBitExactAcrossSignedLongs() {
         long[] edges = {
                 0L, 1L, -1L, Long.MIN_VALUE, Long.MAX_VALUE,

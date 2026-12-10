@@ -444,6 +444,7 @@ public final class NativeBridge implements AutoCloseable {
     public synchronized void close() {
         loaded = false;
         mhPerlinAddVolume = null;
+        mhSmearedPerlinAddVolume = null;
         mhPerlinStackAddVolume = null;
         closeQuietly();
     }
