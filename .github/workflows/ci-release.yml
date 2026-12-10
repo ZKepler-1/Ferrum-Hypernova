@@ -1,0 +1,111 @@
+name: CI & Cross-Platform Release
+
+on:
+  push:
+    branches: [main, "gen2/**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-native:
+    name: Native (${{ matrix.triple }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            triple: windows-x86_64
+            artifact: ferrum_bridge.dll
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            triple: linux-x86_64
+            artifact: libferrum_bridge.so
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            triple: macos-aarch64
+            artifact: libferrum_bridge.dylib
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Run Rust release tests (0-ULP differential & bounds)
+        run: cargo test --release --manifest-path native/Cargo.toml --target ${{ matrix.target }}
+
+      - name: Build ferrum_bridge cdylib
+        run: cargo build --release --manifest-path native/Cargo.toml --target ${{ matrix.target }}
+
+      - name: Upload ${{ matrix.triple }} native library
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ matrix.triple }}
+          path: native/target/${{ matrix.target }}/release/${{ matrix.artifact }}
+          if-no-files-found: error
+
+  build-mod:
+    name: Build & Verify Fabric JAR (JDK 25)
+    needs: build-native
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Stage Windows x86-64 native
+        uses: actions/download-artifact@v4
+        with:
+          name: native-windows-x86_64
+          path: src/main/resources/natives/windows-x86_64
+
+      - name: Stage Linux x86-64 native
+        uses: actions/download-artifact@v4
+        with:
+          name: native-linux-x86_64
+          path: src/main/resources/natives/linux-x86_64
+
+      - name: Stage macOS ARM64 native
+        uses: actions/download-artifact@v4
+        with:
+          name: native-macos-aarch64
+          path: src/main/resources/natives/macos-aarch64
+
+      - name: Verify staged natives
+        run: ls -lh src/main/resources/natives/*/*
+
+      - name: Set up Eclipse Temurin JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run Gradle clean test, access widener check, and build
+        run: |
+          chmod +x gradlew
+          ./gradlew clean test validateAccessWidener build --no-daemon --warning-mode all
+
+      - name: Stage release artifacts and SHA-256 manifest
+        run: |
+          mkdir -p dist-ci
+          cp build/libs/ferrum-hypernova-*.jar dist-ci/
+          cp README.md LICENSE CONFIG.md dist-ci/
+          (cd dist-ci && sha256sum * > SHA256SUMS.txt)
+          cat dist-ci/SHA256SUMS.txt
+
+      - name: Upload multi-platform release bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: ferrum-hypernova-release
+          path: dist-ci/
+          if-no-files-found: error

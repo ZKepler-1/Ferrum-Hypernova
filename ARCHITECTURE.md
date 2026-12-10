@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — Ferrum Hypernova
 
-*Documents implemented reality for release `0.2.0-alpha.1` (Minecraft `26.3`, Fabric Loader `0.20.1`, Java `25`, Rust `1.100.1`).*
+*Documents implemented reality for release `0.2.0-beta.1` (Minecraft `26.3`, Fabric Loader `0.20.1`, Java `25`, Rust `1.100.1`).*
 
 ## Core Design Principle
 **Process Less. Render More.** Eliminate redundant allocations, full-map clones, boxing, and indirect GPU serialization overhead first; delegate only genuinely conflicting capabilities to companion mods at class-load time (`IMixinConfigPlugin`); keep every cache/pool strictly bounded and leak-free under explicit budget configuration; and invoke Rust FFM AVX2 only on batched primitive workloads via safepoint-safe off-heap scratch buffers with automatic client render-thread boost protection.
@@ -9,12 +9,13 @@
 
 | Subsystem / Package | Responsibility | Key Classes |
 |---|---|---|
-| **Core** (`dev.ferrum.core`) | Idempotent lifecycle container, fault-isolated module registry, shutdown hook, budget application, client render-state bridge | `FerrumKernel`, `ModuleRegistry`, `FerrumModule`, `FerrumMod` |
-| **Config** (`dev.ferrum.config`) | Schema-v2 `.properties` persistence (v1 backward-compatible), profile sizing presets, `resolveCacheBudget(int)`, client native boost policy, system overrides, passthrough A/B mode | `FerrumConfig`, `PerformanceProfile`, `ClientNativePolicy` |
+| **Core & Diagnostics** (`dev.ferrum.core`) | Idempotent lifecycle container, fault-isolated module registry, live config propagation (`stateRevision`), permission-gated `/ferrum` command registration (`LEVEL_GAMEMASTERS` / `LEVEL_OWNERS` + `-Dferrum.enableBenchCommand=true`), crash-safe `SystemReport` formatter, and color-formatted click-to-copy command components | `FerrumKernel`, `ModuleRegistry`, `FerrumModule`, `FerrumMod`, `FerrumDiagnostics`, `FerrumCommandComponents` |
+| **Config** (`dev.ferrum.config`) | Auto-migrating schema-v3 `.properties` persistence (upgrades v1/v2 before applying overrides), `hud.f3Info` toggle, volatile live setters, profile sizing presets, `resolveCacheBudget(int)`, client native boost policy, system overrides, passthrough A/B mode | `FerrumConfig`, `PerformanceProfile`, `ClientNativePolicy` |
+| **Client UI, HUD & Mod Menu** (`dev.ferrum.client.gui`, `hud`, `compat`) | Zero-dependency two-tab scrollable native MC `26.3` config & compatibility ledger screen, revision-cached single-line F3 debug formatter, and strictly optional compile-only Mod Menu `21.0.2` entrypoint | `FerrumConfigScreen`, `FerrumF3Hud`, `FerrumModMenuIntegration` |
 | **Hardware** (`dev.ferrum.hardware`) | OS/arch triple, logical CPU count, heap budget, recommended worker count | `HardwareCapabilities` |
 | **Compatibility** (`dev.ferrum.compatibility`) | Authoritative capability ledger (`FERRUM_ACTIVE`, `DELEGATED`, `DISABLED_BY_CONFIG`) with disjoint coexistence defaults + `compat.strictDelegate` opt-out | `CompatibilityLedger`, `Capability` |
 | **Telemetry** (`dev.ferrum.profiler`) | Lock-free `VarHandle` release/acquire ring buffers, nearest-rank percentiles, true slowest-tail 1%/0.1% lows, GC/heap/direct/thread-alloc tracking | `PulseEngine`, `SampleRingBuffer`, `LatencyStats`, `MemoryTelemetry` |
-| **Memory & Query Caches** (`dev.ferrum.cache`) | Budget-sized lock-free per-thread caches (zero world/level strong references) | `ShapeQueryCache`, `BiomeQueryCache` (monotonic ID + epoch + `clearAll()`) |
+| **Memory & Query Caches** (`dev.ferrum.cache`) | Budget-sized lock-free per-thread caches (zero world/level strong references) | `ShapeQueryCache`, `BiomeQueryCache` (monotonic ID + separate client/server epochs + `clearAll()`) |
 | **Light Snapshot Engine** (`dev.ferrum.light`) | Wait-free 256-shard column-atomic visible light snapshot map keyed by `sectionPos & ~0xFFFFFL` (explicit `key == 0L` slot, `VarHandle` acquire/release immutable `Shard` arrays storing both light `DataLayer` arrays and sky `topSections` atomically per column) | `ColumnShardedLightTable`, `FerrumVisibleLightMap` |
 | **Worldgen Noise & Memory** (`dev.ferrum.worldgen`) | 0-ULP bit-exact 3D `PerlinNoise`, multi-octave `NoiseStack$Perlin`, and `SmearedPerlinNoise` volume engine with precomputed X/Y axis tables and `Arena.ofAuto()` packed octave storage; `DensityPoolBudget`; scoped best-fit resizable `MaterialDensityBufferPool` (zero-filled on reuse, weak-ref registry cleared on `SERVER_STOPPED`); `SamplerContext` cached `ScopedDensityBuffer` reclamation; stateless bit-exact `XoroshiroFastMath` positional helpers | `PerlinNoiseEngine`, `PackedPerlinStack`, `DensityPoolBudget`, `MaterialDensityBufferPool`, `FerrumSamplerContextAccess`, `XoroshiroFastMath` |
 | **Adaptive Execution** (`dev.ferrum.adaptive`) | Contention-free (`ThreadLocal` counters) runtime selector between `JAVA_FAST` and `NATIVE_SIMD` across 3 work-unit buckets (`SMALL`, `MED`, `LARGE`), with warmup, outlier-clamped EMA, profile-driven hysteresis, 512-call cooldown, 2048-call periodic probing, 12% rollback, and volatile `clientBoostGuard` override during active 3D client rendering | `AdaptiveExecutionEngine` |
@@ -23,10 +24,11 @@
 | **Rendering Intelligence** (`dev.ferrum.client.render`, `dev.ferrum.client.mixin`) | Direct primitive RenderPearl `prepareChunkRendersIndirect` packing into reusable flat `int[]` staging buffers copied via `MemorySegment.copy` (forward write-combining staging for reversed translucent groups), collision-free per-layer reference-identity `PrimitiveDrawGroup` matching (eliminating the `0.1.0-alpha.1` 32-bit `ferrum$groupMap` hash collision risk), single-field volatile `ferrum$directMesh` mirror on `RenderSection`, direct `ChunkSectionInfo` writer hooks for mapped and non-mapped `DynamicGpuData` storage, flattened inline `CompiledSectionMesh` slice cache (-228 B/mesh, lazy custom index slice cache), and GPU buffer pre-sizing (`2→4096`, transforms `2→64`) | `PrimitiveDrawGroup`, `FerrumDynamicGpuDataAccess`, `FerrumMappedStorageAccess`, `FerrumNonMappedStorageAccess`, `FerrumMeshSliceCache`, plus 9 `*ChunkRenderMixin` classes |
 | **Benchmarking & Stress** (`dev.ferrum.benchmark`, `dev.ferrum.client.benchmark`) | Deterministic multi-trial server suite (warmup + checksums + alloc/GC + CSV/JSON), multi-dimension stress & reload suite (`Overworld`/`Nether`/`End`, cascading updates + TNT, 500 entities), and automated client `sweep`/`flight` runner with AFK-throttle suppression | `ServerBenchmarkSuite`, `ServerStressSuite`, `ClientBenchmarkRunner` |
 
-## Class-Load-Time Mixin Gating Map (26 Common + 11 Client)
+## Class-Load-Time Mixin Gating Map (27 Common + 12 Client)
 
 | Mixin | Side | Target Class | Skipped When |
 |---|---|---|---|
+| `SystemReportMixin` | Common | `SystemReport` | Never (crash-safe diagnostics line in crash reports) |
 | `MinecraftServerTickMixin` | Common | `MinecraftServer` | Never (zero-alloc tick telemetry) |
 | `ShapesOptimizationMixin` | Common | `Shapes` | `passthrough`, `lithium`, or `!opt.shapeCache` |
 | `BiomeManagerOptimizationMixin` | Common | `BiomeManager` | `passthrough`, `!opt.biome`, or (`compat.strictDelegate && lithium`) |
@@ -54,6 +56,7 @@
 | `VerticalGradientConditionWorldgenMixin` | Common | `VerticalGradientCondition` | `passthrough` or `!opt.worldgenNoise` |
 | `AquiferWorldgenMixin` | Common | `Aquifer$NoiseBasedAquifer` | `passthrough` or `!opt.worldgenNoise` |
 | `MinecraftFrameMixin` | Client | `Minecraft` | Never (zero-alloc frame interval telemetry + `clientBoostGuard` transition hook) |
+| `DebugScreenOverlayMixin` | Client | `DebugScreenOverlay` | `passthrough` (no-op at runtime unless F3 is open and `hud.f3Info=true`) |
 | `SectionCompilerTelemetryMixin` | Client | `SectionCompiler` | `sodium` |
 | `ChunkSectionInfoChunkRenderMixin` | Client | `ChunkSectionInfo` | `passthrough`, `sodium`, or `!opt.renderCulling` |
 | `DynamicGpuDataChunkRenderMixin` | Client | `DynamicGpuData` | `passthrough`, `sodium`, or `!opt.renderCulling` |
@@ -68,7 +71,8 @@
 ## Data Flow & Threading Model
 - **Render thread:** Single-writer `setRelease` frame interval stores; transitions `clientBoostGuard` on `(renderLevel && mc.level != null)` edges. `ferrum$prepareChunkRendersIndirectFast` executes strictly on the Render thread under `sectionRenderDispatcher.lock()`; primitive draw-group tables and staging `int[]` arrays belong exclusively to `LevelRenderer`.
 - **Light engine & chunk readers:** `LayerLightSectionStorage#swapSectionMap()` publishes only mutated column shards into `ColumnShardedLightTable` using `VarHandle.setRelease`; arbitrary reader threads perform wait-free `getAcquire` reads observing each column's light `DataLayer` entries and sky `topSections` value atomically.
-- **Server thread:** Single-writer `setRelease` tick timing; chunk-load/unload (`!generated`) and world shutdown invalidate `BiomeQueryCache` epochs; `SERVER_STOPPED` clears `BiomeQueryCache` `Holder` refs and `MaterialDensityBufferPool` free lists via weak references.
+- **Server & client biome epoch isolation:** `BiomeQueryCache` maintains independent `SERVER_EPOCH` and `CLIENT_EPOCH` counters. `BiomeManagerOptimizationMixin` tags each `BiomeManager` via `source instanceof LevelReader r && r.isClientSide()` (propagated across `withDifferentSource` for non-`LevelReader` resolvers). `ClientChunkEvents` only bump `CLIENT_EPOCH`, `ServerChunkEvents` (`!generated` load / unload) only bump `SERVER_EPOCH`, and both `ClientPlayConnectionEvents.DISCONNECT`, `CLIENT_STOPPING`, and `SERVER_STOPPED` invoke `clearAll()` to drop `Holder<Biome>` references immediately.
+- **Server thread:** Single-writer `setRelease` tick timing; `SERVER_STOPPED` clears `BiomeQueryCache` and `MaterialDensityBufferPool` free lists via weak references.
 - **Worldgen worker threads:** Zero cross-core atomic contention in `AdaptiveExecutionEngine` (per-thread bucket counters + volatile `clientBoostGuard` fast check). Per-thread bounded scratch buffers in `PalettedContainerMemoryMixin` (`16.25 KiB`), `PerlinNoiseEngine` (axis tables), `MaterialDensityBufferPool` (`2/8/12` resizable `ReusableDensityBuffer` instances, `try/finally`-scoped around `MaterialSystem#buildSurface` and `#topMaterial`), `OreFeatureWorldgenMixin` (bounded `BitSet`/`MutableBlockPos`/`double[]`), `ClimateRTreeBiomeMixin` (`56 B`), and `NativeBridge` (`32–256 KiB` off-heap `Arena.ofAuto()`).
 - **Background daemons:** `EntropyScheduler` stays dormant with zero live threads until first task submission; optional `ferrum-pulse-reporter` runs only when `telemetry.periodicLog=true`.
 

@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
-$version = "0.2.0-alpha.1"
+$version = "0.2.0-beta.1"
 $stage = Join-Path $root "dist\ferrum-hypernova-$version"
 
 Write-Host "=== [1/4] Building & testing Rust native library (ferrum_bridge.dll) ==="
@@ -11,7 +11,7 @@ Write-Host "=== [2/4] Building & testing Fabric mod JAR (Java 25) ==="
 $env:JAVA_HOME = 'C:\Program Files\Eclipse Adoptium\jdk-25.0.5.10002-hotspot'
 Push-Location $root
 try {
-    & .\gradlew.bat clean test build --no-daemon --no-configuration-cache
+    & .\gradlew.bat clean test validateAccessWidener build --no-daemon --no-configuration-cache
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 } finally {
     Pop-Location
@@ -26,14 +26,16 @@ Copy-Item -Force "$root\build\libs\ferrum-hypernova-$version-sources.jar" "$stag
 Copy-Item -Force "$root\src\main\resources\natives\windows-x86_64\ferrum_bridge.dll" "$stage\natives\windows-x86_64\"
 
 @'
-# Ferrum Hypernova Default Stable Configuration (schema v2)
-# Copy to .minecraft/config/ferrum-hypernova.properties (auto-generated if absent).
+# Ferrum Hypernova Default Stable Configuration (schema v3)
+# Copy to .minecraft/config/ferrum-hypernova.properties (auto-generated and auto-migrated if older).
 # Set any opt.* flag to false to revert that optimization to vanilla behavior.
 # profile: CONSERVATIVE | BALANCED | AGGRESSIVE
 # native.clientPolicy: AUTO | JAVA_PREFERRED | FORCE_NATIVE
-schemaVersion=2
+# hud.f3Info: show compact Ferrum status line on the F3 debug screen (live)
+schemaVersion=3
 profile=BALANCED
 native.clientPolicy=AUTO
+hud.f3Info=true
 telemetry.enabled=true
 telemetry.periodicLog=false
 telemetry.logIntervalSeconds=30
