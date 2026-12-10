@@ -5,12 +5,12 @@
   "name": "Ferrum Hypernova",
   "description": "High-efficiency Minecraft Java optimization engine: Process less. Render more.",
   "authors": [
-    "Ferrum Hypernova Contributors"
+    "Voidetas"
   ],
   "contact": {
-    "homepage": "https://github.com/ferrum-hypernova/Ferrum-Hypernova",
-    "sources": "https://github.com/ferrum-hypernova/Ferrum-Hypernova",
-    "issues": "https://github.com/ferrum-hypernova/Ferrum-Hypernova/issues"
+    "homepage": "https://github.com/ZKepler-1/Ferrum-Hypernova",
+    "sources": "https://github.com/ZKepler-1/Ferrum-Hypernova",
+    "issues": "https://github.com/ZKepler-1/Ferrum-Hypernova/issues"
   },
   "license": "MIT",
   "icon": "assets/ferrum/icon.png",
@@ -53,7 +53,8 @@
   "custom": {
     "modmenu": {
       "links": {
-        "modmenu.github_releases": "https://github.com/ferrum-hypernova/Ferrum-Hypernova/releases"
+        "modmenu.modrinth": "https://modrinth.com/project/ferrum-hypernova",
+        "modmenu.github_releases": "https://github.com/ZKepler-1/Ferrum-Hypernova/releases"
       },
       "update_checker": false
     }
