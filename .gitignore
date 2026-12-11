@@ -10,3 +10,4 @@ native/target/
 *.jfr
 out/
 dist/
+src/main/resources/natives/
