@@ -26,7 +26,7 @@ jobs:
             target: x86_64-unknown-linux-gnu
             triple: linux-x86_64
             artifact: libferrum_bridge.so
-          - os: macos-14
+          - os: macos-15
             target: aarch64-apple-darwin
             triple: macos-aarch64
             artifact: libferrum_bridge.dylib
