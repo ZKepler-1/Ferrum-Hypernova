@@ -26,10 +26,6 @@ jobs:
             target: x86_64-unknown-linux-gnu
             triple: linux-x86_64
             artifact: libferrum_bridge.so
-          - os: macos-26
-            target: aarch64-apple-darwin
-            triple: macos-aarch64
-            artifact: libferrum_bridge.dylib
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -71,12 +67,6 @@ jobs:
         with:
           name: native-linux-x86_64
           path: src/main/resources/natives/linux-x86_64
-
-      - name: Stage macOS ARM64 native
-        uses: actions/download-artifact@v4
-        with:
-          name: native-macos-aarch64
-          path: src/main/resources/natives/macos-aarch64
 
       - name: Verify staged natives
         run: ls -lh src/main/resources/natives/*/*
