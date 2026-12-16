@@ -1,10 +1,13 @@
 package dev.ferrum.core;
 
 import dev.ferrum.compatibility.CompatibilityLedger;
+import dev.ferrum.memory.FerrumMemoryStats;
 import dev.ferrum.nativebridge.NativeBridge;
+import dev.ferrum.platform.FerrumPlatform;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -26,7 +29,8 @@ public final class FerrumDiagnostics {
             }
             StringBuilder sb = new StringBuilder(192);
             sb.append(FerrumKernel.VERSION)
-                    .append(" (profile=").append(k.config().profile())
+                    .append(" (loader=").append(FerrumPlatform.get().loaderName())
+                    .append(", profile=").append(k.config().profile())
                     .append(", passthrough=").append(k.isPassthrough())
                     .append(", native=").append(shortNativeStatus(k))
                     .append(", clientPolicy=").append(k.config().clientNativePolicy());
@@ -51,16 +55,23 @@ public final class FerrumDiagnostics {
     public static String formatClipboardReport(FerrumKernel k, String sideLabel) {
         StringBuilder sb = new StringBuilder(512);
         sb.append("Ferrum Hypernova ").append(FerrumKernel.VERSION)
-                .append(" [").append(sideLabel).append("]\n");
+                .append(" [").append(sideLabel).append(" / ").append(FerrumPlatform.get().loaderName()).append("]\n");
         sb.append("Hardware: ").append(k.hardware().summary()).append('\n');
         sb.append("Config: schema=v").append(dev.ferrum.config.FerrumConfig.SCHEMA_VERSION)
                 .append(" profile=").append(k.config().profile())
                 .append(" budget=").append(k.config().cacheMemoryBudgetMiB()).append("MiB")
                 .append(" clientPolicy=").append(k.config().clientNativePolicy())
+                .append(" pulseHud=").append(k.config().hudPulseOverlayEnabled())
                 .append(" strictDelegate=").append(k.config().strictCompatDelegation())
                 .append(" passthrough=").append(k.isPassthrough()).append('\n');
         sb.append("Native: ").append(k.nativeBridge().status()).append('\n');
         sb.append("Adaptive: ").append(k.adaptive().summary()).append('\n');
+        sb.append(String.format(Locale.ROOT,
+                "Session Savings: cowShares=%d (~%.1f MiB avoided, detaches=%d), lightShardsPublished=%d\n",
+                FerrumMemoryStats.cowShares(),
+                FerrumMemoryStats.cowBytesSaved() / (1024.0 * 1024.0),
+                FerrumMemoryStats.cowDetaches(),
+                FerrumMemoryStats.lightShardsPublished()));
         sb.append("Companions: ").append(k.compatibility().detectedMods().isEmpty()
                 ? "none" : k.compatibility().detectedMods()).append('\n');
         sb.append("Capabilities:\n");

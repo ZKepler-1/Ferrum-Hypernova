@@ -80,6 +80,31 @@ public final class SampleRingBuffer {
         return trimmed;
     }
 
+    /**
+     * Zero-allocation copy of up to {@code dest.length} most recent valid samples in
+     * chronological order ({@code oldest -> newest}). Ideal for periodic HUD rendering.
+     */
+    public int copyLatest(long[] dest) {
+        if (dest == null || dest.length == 0) {
+            return 0;
+        }
+        long end = publishedSeq.getAcquire();
+        int available = (int) Math.min(end, ring.length);
+        int count = Math.min(available, dest.length);
+        if (count <= 0) {
+            return 0;
+        }
+        long start = end - count;
+        int valid = 0;
+        for (int i = 0; i < count; i++) {
+            long v = (long) LONG_ARRAY_HANDLE.getAcquire(ring, (int) ((start + i) & mask));
+            if (v > 0L) {
+                dest[valid++] = v;
+            }
+        }
+        return valid;
+    }
+
     public void reset() {
         writeSeq.set(0L);
         publishedSeq.setRelease(0L);

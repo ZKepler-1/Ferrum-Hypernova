@@ -26,7 +26,7 @@ if ($Mode -eq "server") {
     $env:FERRUM_AUTO_SERVER_BENCH = $Label
     $env:FERRUM_AUTO_SERVER_BENCH_TRIALS = "$Trials"
     Remove-Item Env:FERRUM_AUTO_CLIENT_BENCH -ErrorAction SilentlyContinue
-    & .\gradlew.bat runServer --no-daemon --no-configuration-cache --args='--nogui'
+    & .\gradlew.bat :runServer --no-daemon --no-configuration-cache --args='--nogui'
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 } else {
     Remove-Item Env:FERRUM_AUTO_SERVER_BENCH -ErrorAction SilentlyContinue
@@ -47,7 +47,7 @@ if ($Mode -eq "server") {
         $env:FERRUM_BENCH_WARMUP_SEC = "$WarmupSec"
         $env:FERRUM_BENCH_MEASURE_SEC = "$MeasureSec"
         if ($JfrOut -and $i -eq 1) { $env:FERRUM_JFR_OUT = $JfrOut } else { Remove-Item Env:FERRUM_JFR_OUT -ErrorAction SilentlyContinue }
-        & .\gradlew.bat runClient --no-daemon --no-configuration-cache
+        & .\gradlew.bat :runClient --no-daemon --no-configuration-cache
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
 }

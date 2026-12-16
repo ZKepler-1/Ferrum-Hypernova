@@ -1,7 +1,9 @@
 package dev.ferrum.core;
 
 import dev.ferrum.compatibility.CompatibilityLedger;
+import dev.ferrum.memory.FerrumMemoryStats;
 import dev.ferrum.profiler.PulseEngine;
+import dev.ferrum.profiler.StutterDoctor;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
@@ -126,7 +128,7 @@ public final class FerrumCommandComponents {
     }
 
     public static MutableComponent formatClientPulse(PulseEngine.Snapshot s) {
-        return Component.translatableWithFallback("ferrum.cmd.client_pulse.header", "[Ferrum Client Pulse]")
+        MutableComponent root = Component.translatableWithFallback("ferrum.cmd.client_pulse.header", "[Ferrum Client Pulse]")
                 .withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD)
                 .append(Component.literal(" FPS ").withStyle(ChatFormatting.GRAY))
                 .append(Component.literal(String.format(Locale.ROOT, "avg=%.1f", s.frameStats().averageFps())).withStyle(ChatFormatting.GREEN))
@@ -140,6 +142,53 @@ public final class FerrumCommandComponents {
                         s.memory().heapUsedMiB()))
                         .withStyle(ChatFormatting.GRAY))
                 .append(Component.literal(s.bottleneck()).withStyle(bottleneckColor(s.bottleneck())));
+        long cowShares = FerrumMemoryStats.cowShares();
+        long lightShards = FerrumMemoryStats.lightShardsPublished();
+        if (cowShares > 0L || lightShards > 0L) {
+            double cowMiB = FerrumMemoryStats.cowBytesSaved() / (1024.0 * 1024.0);
+            root.append(Component.literal(String.format(Locale.ROOT,
+                    "\n  Session savings: %,d CoW shares (~%.1f MiB avoided) | %,d light shards published",
+                    cowShares, cowMiB, lightShards)).withStyle(ChatFormatting.DARK_AQUA));
+        }
+        return root;
+    }
+
+    public static MutableComponent formatDoctor(FerrumKernel k, PulseEngine.Snapshot s, String sideLabel) {
+        StutterDoctor.Report r = StutterDoctor.diagnose(s, k);
+        ChatFormatting healthColor = switch (r.health()) {
+            case EXCELLENT -> ChatFormatting.GREEN;
+            case GOOD -> ChatFormatting.AQUA;
+            case ATTENTION -> ChatFormatting.YELLOW;
+        };
+        Component healthBadge = Component.translatableWithFallback(
+                "ferrum.doctor.health." + r.health().name().toLowerCase(Locale.ROOT),
+                r.health().name()
+        ).withStyle(healthColor, ChatFormatting.BOLD);
+
+        MutableComponent root = Component.translatableWithFallback("ferrum.cmd.doctor.header", "[Ferrum Stutter Doctor]")
+                .withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD)
+                .append(Component.literal(" "))
+                .append(healthBadge)
+                .append(Component.literal(" "))
+                .append(copyDiagnosticsButton(k, sideLabel));
+
+        root.append(Component.literal("\n  ").withStyle(ChatFormatting.GRAY))
+                .append(Component.translatable(r.summaryKey()).withStyle(ChatFormatting.WHITE));
+
+        root.append(Component.literal(String.format(Locale.ROOT,
+                "\n  FPS avg=%.1f | 1%%low=%.1f | med=%.2fms | p99=%.2fms | MSPT=%.2fms",
+                r.averageFps(), r.onePercentLowFps(), r.medianMs(), r.p99Ms(), r.averageMspt()))
+                .withStyle(ChatFormatting.AQUA));
+
+        root.append(Component.literal(String.format(Locale.ROOT,
+                "\n  Heap %d/%d MiB (%d%%) | GC=%d (%dms) | CoW=%,d (~%.1f MiB) | Light=%,d",
+                r.heapUsedMiB(), r.heapMaxMiB(), r.heapPercent(),
+                r.gcCount(), r.gcTimeMs(), r.cowShares(), r.cowMiBSaved(), r.lightShardsPublished()))
+                .withStyle(ChatFormatting.GRAY));
+
+        root.append(Component.literal("\n  Tip: ").withStyle(ChatFormatting.GOLD))
+                .append(Component.translatable(r.tipKey()).withStyle(ChatFormatting.YELLOW));
+        return root;
     }
 
     public static MutableComponent copyDiagnosticsButton(FerrumKernel k, String sideLabel) {

@@ -128,12 +128,45 @@ class FerrumConfigTest {
     }
 
     @Test
+    void autoMigratesSchemaV3ToV4PreservingCustomValues(@TempDir Path dir) throws IOException {
+        Path file = dir.resolve("ferrum-hypernova.properties");
+        Files.writeString(file, """
+                schemaVersion=3
+                profile=BALANCED
+                hud.f3Info=false
+                opt.memory=false
+                memory.cacheBudgetMiB=12
+                """, StandardCharsets.UTF_8);
+
+        System.setProperty("ferrum.hud.pulseOverlay", "true");
+        try {
+            FerrumConfig loaded = FerrumConfig.loadOrCreate(file);
+            assertEquals(FerrumConfig.SCHEMA_VERSION, loaded.loadedSchemaVersion());
+            assertFalse(loaded.hudF3InfoEnabled());
+            assertFalse(loaded.memoryOptimizationEnabled());
+            assertEquals(12, loaded.cacheMemoryBudgetMiB());
+            assertTrue(loaded.hudPulseOverlayEnabled()); // transient system override active
+            assertTrue(loaded.hudPulseSparklineEnabled());
+        } finally {
+            System.clearProperty("ferrum.hud.pulseOverlay");
+        }
+
+        String saved = Files.readString(file, StandardCharsets.UTF_8);
+        assertTrue(saved.contains("schemaVersion=" + FerrumConfig.SCHEMA_VERSION));
+        assertTrue(saved.contains("hud.f3Info=false"));
+        assertTrue(saved.contains("hud.pulseOverlay=false")); // default persisted, NOT transient override
+        assertTrue(saved.contains("hud.pulseSparkline=true"));
+    }
+
+    @Test
     void liveSettersAndCopyDetectRestartRequiredDifferences() {
         FerrumConfig base = FerrumConfig.defaults();
         FerrumConfig copy = base.copy();
         assertFalse(base.differsInRestartRequiredOptions(copy));
 
         copy.setHudF3InfoEnabled(false);
+        copy.setHudPulseOverlayEnabled(true);
+        copy.setHudPulseSparklineEnabled(false);
         copy.setTelemetryEnabled(false);
         copy.setTelemetryPeriodicLog(true);
         copy.setClientNativePolicy(ClientNativePolicy.FORCE_NATIVE);

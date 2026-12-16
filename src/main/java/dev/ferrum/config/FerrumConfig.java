@@ -9,16 +9,18 @@ import java.nio.file.Path;
 import java.util.Properties;
 
 /**
- * Persistent, reversible configuration for Ferrum Hypernova (schema v3, auto-migrating from v1/v2).
+ * Persistent, reversible configuration for Ferrum Hypernova (schema v4, auto-migrating from v1/v2/v3).
  * Every optimization feature has an explicit toggle and system-property override.
  */
 public final class FerrumConfig {
-    public static final int SCHEMA_VERSION = 3;
+    public static final int SCHEMA_VERSION = 4;
 
     private int loadedSchemaVersion = SCHEMA_VERSION;
     private volatile PerformanceProfile profile = PerformanceProfile.BALANCED;
     private volatile ClientNativePolicy clientNativePolicy = ClientNativePolicy.AUTO;
     private volatile boolean hudF3InfoEnabled = true;
+    private volatile boolean hudPulseOverlayEnabled = false;
+    private volatile boolean hudPulseSparklineEnabled = true;
     private volatile boolean telemetryEnabled = true;
     private volatile boolean telemetryPeriodicLog = false;
     private volatile int telemetryLogIntervalSeconds = 30;
@@ -68,6 +70,8 @@ public final class FerrumConfig {
         profile = PerformanceProfile.parseOrDefault(p.getProperty("profile"), PerformanceProfile.BALANCED);
         clientNativePolicy = ClientNativePolicy.parseOrDefault(p.getProperty("native.clientPolicy"), ClientNativePolicy.AUTO);
         hudF3InfoEnabled = parseBool(p, "hud.f3Info", hudF3InfoEnabled);
+        hudPulseOverlayEnabled = parseBool(p, "hud.pulseOverlay", hudPulseOverlayEnabled);
+        hudPulseSparklineEnabled = parseBool(p, "hud.pulseSparkline", hudPulseSparklineEnabled);
         telemetryEnabled = parseBool(p, "telemetry.enabled", telemetryEnabled);
         telemetryPeriodicLog = parseBool(p, "telemetry.periodicLog", telemetryPeriodicLog);
         telemetryLogIntervalSeconds = clamp(parseInt(p, "telemetry.logIntervalSeconds", telemetryLogIntervalSeconds), 5, 3600);
@@ -95,10 +99,14 @@ public final class FerrumConfig {
             writer.write("# profile: CONSERVATIVE | BALANCED | AGGRESSIVE\n");
             writer.write("# native.clientPolicy: AUTO | JAVA_PREFERRED | FORCE_NATIVE\n");
             writer.write("# hud.f3Info: show compact Ferrum status line on the F3 debug screen (live)\n");
+            writer.write("# hud.pulseOverlay: show optional top-left Pulse mini-HUD pill (live, zero cost when false)\n");
+            writer.write("# hud.pulseSparkline: show 48-frame frametime graph inside the Pulse mini-HUD pill (live)\n");
             writer.write("schemaVersion=" + SCHEMA_VERSION + "\n");
             writer.write("profile=" + profile.name() + "\n");
             writer.write("native.clientPolicy=" + clientNativePolicy.name() + "\n");
             writer.write("hud.f3Info=" + hudF3InfoEnabled + "\n");
+            writer.write("hud.pulseOverlay=" + hudPulseOverlayEnabled + "\n");
+            writer.write("hud.pulseSparkline=" + hudPulseSparklineEnabled + "\n");
             writer.write("telemetry.enabled=" + telemetryEnabled + "\n");
             writer.write("telemetry.periodicLog=" + telemetryPeriodicLog + "\n");
             writer.write("telemetry.logIntervalSeconds=" + telemetryLogIntervalSeconds + "\n");
@@ -133,6 +141,8 @@ public final class FerrumConfig {
         }
         strictCompatDelegation = overrideBool("ferrum.compat.strictDelegate", strictCompatDelegation);
         hudF3InfoEnabled = overrideBool("ferrum.hud.f3Info", hudF3InfoEnabled);
+        hudPulseOverlayEnabled = overrideBool("ferrum.hud.pulseOverlay", hudPulseOverlayEnabled);
+        hudPulseSparklineEnabled = overrideBool("ferrum.hud.pulseSparkline", hudPulseSparklineEnabled);
         telemetryEnabled = overrideBool("ferrum.telemetry.enabled", telemetryEnabled);
 
         if (isPassthroughMode()) {
@@ -215,6 +225,8 @@ public final class FerrumConfig {
     public PerformanceProfile profile() { return profile; }
     public ClientNativePolicy clientNativePolicy() { return clientNativePolicy; }
     public boolean hudF3InfoEnabled() { return hudF3InfoEnabled; }
+    public boolean hudPulseOverlayEnabled() { return hudPulseOverlayEnabled; }
+    public boolean hudPulseSparklineEnabled() { return hudPulseSparklineEnabled; }
     public boolean telemetryEnabled() { return telemetryEnabled; }
     public boolean telemetryPeriodicLog() { return telemetryPeriodicLog; }
     public int telemetryLogIntervalSeconds() { return telemetryLogIntervalSeconds; }
@@ -233,6 +245,8 @@ public final class FerrumConfig {
     public FerrumConfig withProfile(PerformanceProfile v) { this.profile = v; return this; }
     public FerrumConfig withClientNativePolicy(ClientNativePolicy v) { this.clientNativePolicy = v; return this; }
     public FerrumConfig withHudF3InfoEnabled(boolean v) { this.hudF3InfoEnabled = v; return this; }
+    public FerrumConfig withHudPulseOverlayEnabled(boolean v) { this.hudPulseOverlayEnabled = v; return this; }
+    public FerrumConfig withHudPulseSparklineEnabled(boolean v) { this.hudPulseSparklineEnabled = v; return this; }
     public FerrumConfig withTelemetryEnabled(boolean v) { this.telemetryEnabled = v; return this; }
     public FerrumConfig withTelemetryPeriodicLog(boolean v) { this.telemetryPeriodicLog = v; return this; }
     public FerrumConfig withCacheMemoryBudgetMiB(int v) { this.cacheMemoryBudgetMiB = clamp(v, 1, 64); return this; }
@@ -250,6 +264,8 @@ public final class FerrumConfig {
     public void setTelemetryEnabled(boolean v) { this.telemetryEnabled = v; }
     public void setTelemetryPeriodicLog(boolean v) { this.telemetryPeriodicLog = v; }
     public void setHudF3InfoEnabled(boolean v) { this.hudF3InfoEnabled = v; }
+    public void setHudPulseOverlayEnabled(boolean v) { this.hudPulseOverlayEnabled = v; }
+    public void setHudPulseSparklineEnabled(boolean v) { this.hudPulseSparklineEnabled = v; }
     public void setClientNativePolicy(ClientNativePolicy v) { this.clientNativePolicy = v != null ? v : ClientNativePolicy.AUTO; }
     public void setAdaptiveExecutionEnabled(boolean v) { this.adaptiveExecutionEnabled = v; }
 
@@ -259,6 +275,8 @@ public final class FerrumConfig {
         c.profile = this.profile;
         c.clientNativePolicy = this.clientNativePolicy;
         c.hudF3InfoEnabled = this.hudF3InfoEnabled;
+        c.hudPulseOverlayEnabled = this.hudPulseOverlayEnabled;
+        c.hudPulseSparklineEnabled = this.hudPulseSparklineEnabled;
         c.telemetryEnabled = this.telemetryEnabled;
         c.telemetryPeriodicLog = this.telemetryPeriodicLog;
         c.telemetryLogIntervalSeconds = this.telemetryLogIntervalSeconds;

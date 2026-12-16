@@ -1,12 +1,15 @@
 package dev.ferrum.client.gui;
 
 import dev.ferrum.core.FerrumCommonRuntime;
+import dev.ferrum.core.FerrumDiagnostics;
 import dev.ferrum.compatibility.CompatibilityLedger;
 import dev.ferrum.config.ClientNativePolicy;
 import dev.ferrum.config.FerrumConfig;
 import dev.ferrum.config.PerformanceProfile;
 import dev.ferrum.core.FerrumKernel;
 import dev.ferrum.nativebridge.NativeBridge;
+import dev.ferrum.platform.FerrumPlatform;
+import dev.ferrum.profiler.StutterDoctor;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -24,6 +27,7 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -51,6 +55,10 @@ public final class FerrumConfigScreen extends Screen {
     private int activeTab = TAB_OPTIONS;
     private int scrollOffset = 0;
     private int contentHeight = 0;
+    private StutterDoctor.Report cachedDoctorReport;
+    private long lastDoctorRefreshNs = 0L;
+    private long copiedFlashUntilNs = 0L;
+    private Button copyReportButton;
 
     private final List<ScrolledWidget> scrolledWidgets = new ArrayList<>();
     private final List<SectionLabel> sectionLabels = new ArrayList<>();
@@ -111,16 +119,33 @@ public final class FerrumConfigScreen extends Screen {
         int gap = 6;
         int totalW = btnW * 3 + gap * 2;
         int startX = centerX - totalW / 2;
-        addRenderableWidget(Button.builder(Component.translatable("ferrum.config.reset"), b -> {
-            this.draft = FerrumConfig.defaults();
-            rebuildWidgets();
-        }).bounds(startX, footerY, btnW, 20).build());
+        if (activeTab == TAB_STATUS) {
+            copyReportButton = addRenderableWidget(Button.builder(Component.translatable("ferrum.config.copy_report"), b -> copyDiagnosticsToClipboard())
+                    .bounds(startX, footerY, btnW, 20).build());
+        } else {
+            copyReportButton = null;
+            addRenderableWidget(Button.builder(Component.translatable("ferrum.config.reset"), b -> {
+                this.draft = FerrumConfig.defaults();
+                rebuildWidgets();
+            }).bounds(startX, footerY, btnW, 20).build());
+        }
 
         addRenderableWidget(Button.builder(Component.translatable("ferrum.config.save"), b -> saveAndClose())
                 .bounds(startX + btnW + gap, footerY, btnW, 20).build());
 
         addRenderableWidget(Button.builder(Component.translatable("ferrum.config.cancel"), b -> onClose())
                 .bounds(startX + (btnW + gap) * 2, footerY, btnW, 20).build());
+    }
+
+    private void copyDiagnosticsToClipboard() {
+        if (this.minecraft != null) {
+            String report = FerrumDiagnostics.formatClipboardReport(kernel, "Client");
+            this.minecraft.keyboardHandler.setClipboard(report);
+            this.copiedFlashUntilNs = System.nanoTime() + 2_000_000_000L;
+            if (this.copyReportButton != null) {
+                this.copyReportButton.setMessage(Component.translatable("ferrum.config.copied").withStyle(ChatFormatting.GREEN));
+            }
+        }
     }
 
     private void switchTab(int tab) {
@@ -178,14 +203,21 @@ public final class FerrumConfigScreen extends Screen {
                 draft.hudF3InfoEnabled(), sessionConfig.hudF3InfoEnabled(), false, draft::setHudF3InfoEnabled);
         y += ROW_HEIGHT;
 
-        // Row 3: Telemetry (live) | Periodic Telemetry Log (live)
+        // Row 3: Pulse Mini-HUD (live) | HUD Frametime Graph (live)
+        addBoolToggle(leftX, y, "ferrum.config.hud_pulse", "ferrum.config.hud_pulse.tooltip",
+                draft.hudPulseOverlayEnabled(), sessionConfig.hudPulseOverlayEnabled(), false, draft::setHudPulseOverlayEnabled);
+        addBoolToggle(rightX, y, "ferrum.config.hud_sparkline", "ferrum.config.hud_sparkline.tooltip",
+                draft.hudPulseSparklineEnabled(), sessionConfig.hudPulseSparklineEnabled(), false, draft::setHudPulseSparklineEnabled);
+        y += ROW_HEIGHT;
+
+        // Row 4: Telemetry (live) | Periodic Telemetry Log (live)
         addBoolToggle(leftX, y, "ferrum.config.telemetry", "ferrum.config.telemetry.tooltip",
                 draft.telemetryEnabled(), sessionConfig.telemetryEnabled(), false, draft::setTelemetryEnabled);
         addBoolToggle(rightX, y, "ferrum.config.telemetry_log", "ferrum.config.telemetry_log.tooltip",
                 draft.telemetryPeriodicLog(), sessionConfig.telemetryPeriodicLog(), false, draft::setTelemetryPeriodicLog);
         y += ROW_HEIGHT;
 
-        // Row 4: Adaptive Dispatch (live)
+        // Row 5: Adaptive Dispatch (live)
         addBoolToggle(leftX, y, "ferrum.config.adaptive", "ferrum.config.adaptive.tooltip",
                 draft.adaptiveExecutionEnabled(), sessionConfig.adaptiveExecutionEnabled(), false, draft::setAdaptiveExecutionEnabled);
         y += ROW_HEIGHT + 8;
@@ -221,7 +253,7 @@ public final class FerrumConfigScreen extends Screen {
 
     private void buildStatusMetrics() {
         int rows = kernel.compatibility().entries().size();
-        this.contentHeight = 76 + rows * 22 + 12;
+        this.contentHeight = 148 + rows * 22 + 16;
     }
 
     private void addBoolToggle(
@@ -362,13 +394,66 @@ public final class FerrumConfigScreen extends Screen {
     }
 
     private void renderStatusTab(GuiGraphicsExtractor graphics, int centerX, int top) {
+        if (copyReportButton != null && copiedFlashUntilNs > 0L && System.nanoTime() > copiedFlashUntilNs) {
+            copiedFlashUntilNs = 0L;
+            copyReportButton.setMessage(Component.translatable("ferrum.config.copy_report"));
+        }
+
+        long now = System.nanoTime();
+        if (cachedDoctorReport == null || now - lastDoctorRefreshNs >= 500_000_000L) {
+            lastDoctorRefreshNs = now;
+            cachedDoctorReport = StutterDoctor.diagnose(kernel.pulse().captureSnapshot(), kernel);
+        }
+        StutterDoctor.Report rep = cachedDoctorReport;
+
         int panelW = Math.min(this.width - 28, COL_WIDTH * 2 + COL_GAP);
         int leftX = centerX - panelW / 2;
         int rightX = leftX + panelW;
-        int y = top + 10 - scrollOffset;
+        int y = top + 8 - scrollOffset;
+
+        // Live Session Impact & Modpack Synergy card
+        int cardH = 54;
+        graphics.fill(leftX - 3, y, rightX + 3, y + cardH, 0xCC0B1124);
+        graphics.outline(leftX - 3, y, panelW + 6, cardH, 0x8800E5FF);
+        graphics.fill(leftX - 2, y, rightX + 2, y + 1, 0xCC00E5FF);
+
+        int cy = y + 5;
+        int healthColor = switch (rep.health()) {
+            case EXCELLENT -> 0xFF55FF55;
+            case GOOD -> 0xFF55FFFF;
+            case ATTENTION -> 0xFFFFD166;
+        };
+        Component healthBadge = Component.translatable(
+                "ferrum.doctor.health." + rep.health().name().toLowerCase(Locale.ROOT));
+        graphics.text(this.font, Component.translatable("ferrum.status.live_impact_header"), leftX + 2, cy, 0xFF00E5FF, true);
+        graphics.text(this.font, healthBadge, rightX - 2 - this.font.width(healthBadge), cy, healthColor, true);
+        cy += 12;
+
+        String pulseLine = rep.averageFps() > 0.0
+                ? String.format(Locale.ROOT, "FPS %.0f  |  1%% Low %.0f  |  P99 %.1fms  |  Heap %d%%",
+                rep.averageFps(), rep.onePercentLowFps(), rep.p99Ms(), rep.heapPercent())
+                : Component.translatable("ferrum.status.live_collecting").getString();
+        graphics.text(this.font, this.font.plainSubstrByWidth(pulseLine, panelW - 4), leftX + 2, cy, 0xFFF8FAFC, true);
+        cy += 11;
+
+        String savingsLine = Component.translatable("ferrum.status.live_savings",
+                String.format(Locale.ROOT, "%,d", rep.cowShares()),
+                String.format(Locale.ROOT, "%.1f", rep.cowMiBSaved()),
+                String.format(Locale.ROOT, "%,d", rep.lightShardsPublished())).getString();
+        graphics.text(this.font, this.font.plainSubstrByWidth(savingsLine, panelW - 4), leftX + 2, cy, 0xFF7DD3FC, false);
+        cy += 11;
+
+        Map<String, String> mods = kernel.compatibility().detectedMods();
+        Component synergyLine = mods.isEmpty()
+                ? Component.translatable("ferrum.status.synergy_standalone")
+                : Component.translatable("ferrum.status.synergy_modpack", String.join(", ", mods.keySet()));
+        graphics.text(this.font, this.font.plainSubstrByWidth(synergyLine.getString(), panelW - 4),
+                leftX + 2, cy, mods.isEmpty() ? 0xFF55FF55 : 0xFFFFD166, false);
+
+        y += cardH + 10;
 
         Component verLine = Component.translatable("ferrum.status.version",
-                FerrumKernel.VERSION,
+                FerrumKernel.VERSION + " (" + FerrumPlatform.get().loaderName() + ")",
                 kernel.config().profile().name(),
                 String.valueOf(kernel.config().cacheMemoryBudgetMiB()));
         graphics.text(this.font, verLine, leftX, y, 0xFFFFFFFF, true);
@@ -388,10 +473,10 @@ public final class FerrumConfigScreen extends Screen {
         graphics.text(this.font, guardLine, leftX, y, 0xFFDDDDDD, true);
         y += 13;
 
-        Map<String, String> mods = kernel.compatibility().detectedMods();
         String modsText = mods.isEmpty() ? Component.translatable("ferrum.status.none").getString() : mods.toString();
-        graphics.text(this.font, Component.translatable("ferrum.status.companions", modsText), leftX, y, 0xFFE5C07B, true);
-        y += 18;
+        graphics.text(this.font, this.font.plainSubstrByWidth(
+                Component.translatable("ferrum.status.companions", modsText).getString(), panelW), leftX, y, 0xFFE5C07B, true);
+        y += 17;
 
         graphics.text(this.font, Component.translatable("ferrum.status.capabilities_header"), leftX, y, 0xFF55FFFF, true);
         y += 12;
@@ -434,6 +519,8 @@ public final class FerrumConfigScreen extends Screen {
             FerrumConfig live = kernel.config();
             live.setClientNativePolicy(draft.clientNativePolicy());
             live.setHudF3InfoEnabled(draft.hudF3InfoEnabled());
+            live.setHudPulseOverlayEnabled(draft.hudPulseOverlayEnabled());
+            live.setHudPulseSparklineEnabled(draft.hudPulseSparklineEnabled());
             live.setTelemetryEnabled(draft.telemetryEnabled());
             live.setTelemetryPeriodicLog(draft.telemetryPeriodicLog());
             live.setAdaptiveExecutionEnabled(draft.adaptiveExecutionEnabled());

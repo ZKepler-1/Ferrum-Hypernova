@@ -63,6 +63,14 @@ public final class PulseEngine {
         return sectionCompiles.totalRecorded();
     }
 
+    public int copyRecentFrameNanos(long[] dest) {
+        return frameIntervals.copyLatest(dest);
+    }
+
+    public int copyRecentTickNanos(long[] dest) {
+        return tickDurations.copyLatest(dest);
+    }
+
     public void resetWindow() {
         frameIntervals.reset();
         tickDurations.reset();

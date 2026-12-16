@@ -53,7 +53,7 @@ public final class FerrumF3Hud {
                 parts.add("Light");
             }
             if (ledger.isFerrumActive(Capability.MEMORY_DEDUP)) {
-                parts.add("Mem");
+                parts.add("CoW");
             }
             if (parts.isEmpty() && ledger.isFerrumActive(Capability.BIOME_QUERY)) {
                 parts.add("Biome");

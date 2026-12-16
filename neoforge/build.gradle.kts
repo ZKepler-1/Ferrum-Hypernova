@@ -24,21 +24,21 @@ repositories {
     mavenCentral()
 }
 
-// Automatically convert single-source-of-truth Fabric Access Widener into NeoForge Access Transformer
-val awFile = rootProject.file("src/main/resources/ferrum.accesswidener")
-val generatedAtDir = layout.buildDirectory.dir("generated/neoforge-at")
-val generatedAtFile = generatedAtDir.map { it.file("META-INF/accesstransformer.cfg") }
+abstract class GenerateAccessTransformerTask : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val inputFile: RegularFileProperty
 
-val generateAccessTransformer = tasks.register("generateAccessTransformer") {
-    group = "build"
-    description = "Generates NeoForge META-INF/accesstransformer.cfg from src/main/resources/ferrum.accesswidener."
-    inputs.file(awFile)
-    outputs.file(generatedAtFile)
-    doLast {
-        val dst = generatedAtFile.get().asFile
+    @get:OutputFile
+    abstract val outputFile: RegularFileProperty
+
+    @TaskAction
+    fun generate() {
+        val src = inputFile.get().asFile
+        val dst = outputFile.get().asFile
         dst.parentFile.mkdirs()
         val out = StringBuilder("# Auto-generated from src/main/resources/ferrum.accesswidener — do not edit manually\n")
-        awFile.readLines(Charsets.UTF_8).forEach { raw ->
+        src.readLines(Charsets.UTF_8).forEach { raw ->
             val line = raw.trim()
             if (line.isEmpty() || line.startsWith("#") || line.startsWith("accessWidener")) return@forEach
             val parts = line.split(Regex("\\s+"))
@@ -63,6 +63,18 @@ val generateAccessTransformer = tasks.register("generateAccessTransformer") {
             dst.writeText(next, Charsets.UTF_8)
         }
     }
+}
+
+// Automatically convert single-source-of-truth Fabric Access Widener into NeoForge Access Transformer
+val awFile = rootProject.layout.projectDirectory.file("src/main/resources/ferrum.accesswidener")
+val generatedAtDir = layout.buildDirectory.dir("generated/neoforge-at")
+val generatedAtFile = generatedAtDir.map { it.file("META-INF/accesstransformer.cfg") }
+
+val generateAccessTransformer = tasks.register<GenerateAccessTransformerTask>("generateAccessTransformer") {
+    group = "build"
+    description = "Generates NeoForge META-INF/accesstransformer.cfg from src/main/resources/ferrum.accesswidener."
+    inputFile.set(awFile)
+    outputFile.set(generatedAtFile)
 }
 
 neoForge {
@@ -147,8 +159,9 @@ tasks.processResources {
 }
 
 tasks.jar {
+    val renamedLicense = "LICENSE_$archiveBase"
     from(rootProject.file("LICENSE")) {
-        rename { "${it}_$archiveBase" }
+        rename("LICENSE", renamedLicense)
     }
 }
 
