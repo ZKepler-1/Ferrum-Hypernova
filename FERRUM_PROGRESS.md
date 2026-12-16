@@ -41,3 +41,14 @@
 2. Eliminate `Climate.TargetPoint` record boxing inside `ChunkGenerator#doCreateBiomes` (`2.6%` / `201 MiB` in `gen2_7mod_postfix.jfr`).
 3. Profile `Aquifer$NoiseBasedAquifer.computeSubstance` (`3.9%` worker CPU) and `SequenceRule` / `ConditionRule` lambda dispatch (`6.4%` worker CPU).
 4. Optional `linux-aarch64` native entry in `.github/workflows/ci-release.yml` once ARM64 Linux runners are desired (`HardwareCapabilities` already maps `linux-aarch64` → `libferrum_bridge.so`).
+
+
+---
+
+## Release `1.0.0` Evolution Summary (Phases 1–5 Completed)
+
+- **Phase 1 — Modrinth/CurseForge Reproducible Rust Packaging:** Pinned `native/rust-toolchain.toml` (`1.100.1`), zero external Rust crates, zero precompiled binaries in Git, CI builds for `windows-x86_64`, `linux-x86_64` (`glibc <= 2.34`), `linux-aarch64` (tested live under `qemu-aarch64`), macOS target cross-checks, `-purejava.jar` artifacts, SLSA build provenance attestation, and `MODRINTH_REVIEW_NOTES.md`.
+- **Phase 2 — 100% Positive 7-Mod Stack Delta:** Added Copy-on-Write `PalettedContainer.copy()` (`98.3%` zero-copy inside Sodium `ClonedChunkSection`), 1-byte `BlockState` `RenderShape` + `ClassValue` `skipRendering` fast path, primitive 6-long `FerrumPrimitiveRTree`, compiled `MaterialRuleCompiler`, `PredicatePosScratch`, and `BulkSectionAccessPool` + `OreFeature` interior fast path. Lifted 7-mod `720p` flight to **`+0.4%` AvgFPS, `+9.0%` 1% Low, `-39.1%` alloc, `-35.0%` GCs**.
+- **Phase 3 — Dual-Loader Architecture (Fabric + NeoForge `26.3`):** Isolated 100% of shared core (`src/main` + `src/client`) with zero loader-specific imports (`MultiLoaderIsolationTest`), added thin `src/fabric` and `:neoforge` (ModDevGradle `2.0.150`, NeoForge `26.3.0.119`, auto-generated `META-INF/accesstransformer.cfg` via configuration-cache-clean `GenerateAccessTransformerTask`) adapters, verified live on both loaders + Linux CI.
+- **Phase 4 — Retention & Visual UX:** Added zero-alloc optional **Pulse Mini-HUD** (`hud.pulseOverlay`, `hud.pulseSparkline`, `/ferrumclient hud`, zero cost when off, auto-hides on F1/F3), **Stutter Doctor** (`/ferrumclient doctor`), Live Session Impact + Modpack Synergy dashboard + `[Copy Report]` inside `FerrumConfigScreen` Tab 2, unbound-by-default keybindings on both Fabric & NeoForge, schema v4 auto-migration, and full `en_us` + `pt_br` parity (**44/44 unit/differential/soak tests passing**).
+- **Phase 5 — `1080p` Validation, Shaders, Memory Soak & `v1.0.0` Release:** Verified 0-KiB FFM off-heap leak (`NativeMemoryLeakSoakTest` + JDK 25 NMT across 10k calls), `1080p` Elytra (`+19.5%` standalone, `-45.5%` alloc on Sodium), `1080p` Low-RAM `-Xmx2G` (`-47.3%` standalone / `-37.6%` 7-mod GC pauses), `1080p` Iris `MakeUp-UltraFast-9.6b` visual + performance QA (`+3.6%` 1% Low, `-39.0%` alloc, zero visual artifacts), and Dedicated Server SMP (`-74.4%` standalone / `-27.0%` on top of `Lithium+FerriteCore`, `0` GCs in multi-dimension stress).

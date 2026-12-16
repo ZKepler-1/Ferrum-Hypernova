@@ -102,3 +102,58 @@ Workload: `100` Overworld + `25` Nether + `25` End chunks, cross-dimension biome
 Captured during `./gradlew test` (`NativeAndNoiseDifferentialTest` and `SmearedPerlinDifferentialTest`, 0-ULP verified):
 - `PerlinStack` (`5×49×5×8`): Vanilla `148.7 µs` | JavaFast `68.8 µs` (**2.16×**) | Rust AVX2 ABI v3 `32.9 µs` (**4.52× vs vanilla**, **2.09× vs JavaFast**).
 - `SmearedPerlin` (`5×49×5`): Vanilla `21.63 µs` | JavaFast `10.49 µs` (**2.06×**).
+
+
+---
+
+## 6. `v1.0.0` Full-Suite Verification (`1080p` Elytra, Low-RAM `-Xmx2G`, Iris Shaders, 7-Mod Positive Delta, Dedicated Server SMP & FFM NMT Soak)
+
+All `v1.0.0` client benchmarks used interleaved paired cold-JVM runs (`A/B/A/B/...`), fresh `world_template/ferrum_bench` copies per trial, `RD 16 / SD 12`, VSync Off, seed `20260401`, on AMD Ryzen 5 5600G (65W PPT) + NVIDIA GTX 1660 SUPER + Temurin JDK `25.0.5.1+2-LTS`.
+
+### 6A. `720p` Interleaved 7-Mod Stack (`n=5`, Phase 2 CoW + RenderShape + Primitive RTree + Compiled MaterialRule)
+| Metric | 6-Mod Stack (`p2b_6mod`) | **7-Mod + Ferrum (`p2b_7mod`)** | Delta |
+|---|---:|---:|---|
+| Avg FPS | `570.4` | **`572.6`** | **`+0.4%`** *(100% positive!)* |
+| Median FPS | `642.8` | **`644.5`** | **`+0.3%`** |
+| 1% Low / 0.1% Low FPS | `118.3` / `31.6` | **`129.0` / `34.3`** | **`+9.0%` / `+8.5%`** |
+| P95 / P99 Frame Time | `3.04 / 4.54 ms` | **`3.03 / 4.44 ms`** | **`-0.3%` / `-2.2%`** |
+| Allocation Rate | `559.2 MiB/s` | **`340.3 MiB/s`** | **`-39.1%`** |
+| Young GC Count / Pause Time | `20` (`341 ms`) | **`13` (`249 ms`)** | **`-35.0%` / `-27.0%`** |
+| CoW Zero-Copy Shares (`ClonedChunkSection`) | `0` | **`816,970` (`98.3%` zero-copy)** | `-537.2 MiB / 30s` avoided |
+
+### 6B. `1080p` High-Speed Elytra New-Chunk Generation (`1920×1080`, `33.5 m/s`, `-Xmx3G`, `n=3` Interleaved Medians)
+| Config | Avg FPS | Med FPS | 1% Low | P99 Frame | MSPT | Alloc Rate | Young GC (ms) | Loaded Chunks (Cli/Srv) | CoW Shares |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Vanilla (`1080p`) | `477.9` | `577.1` | `83.9` | `5.88 ms` | `10.56` | `687.3 MiB/s` | `23 (412 ms)` | `1005 / 3294` | `0` |
+| **Ferrum Standalone** | **`571.3` (+19.5%)** | **`656.8`** | **`105.7` (+26.0%)** | **`5.12 ms` (-12.9%)** | **`10.06`** | **`316.9 MiB/s` (-53.9%)** | **`16 (322 ms)` (-30.4%)** | **`1033 / 3421`** | `488,984` |
+| Sodium `0.9.4` only | `483.0` | `554.9` | `96.4` | `5.46 ms` | `11.40` | `674.9 MiB/s` | `20 (361 ms)` | `999 / 3287` | `0` |
+| **Sodium + Ferrum** | `478.4` | `542.2` | **`100.5` (+4.3%)** | **`5.45 ms`** | **`11.32`** | **`367.9 MiB/s` (-45.5%)** | **`13 (278 ms)` (-35.0%)** | **`1031 / 3420` (+133)** | `690,094` |
+| 6-Mod Stack | `463.4` | `525.9` | `98.2` | `5.49 ms` | `10.18` | `606.8 MiB/s` | `20 (342 ms)` | `1015 / 3346` | `0` |
+| **7-Mod + Ferrum** | `460.6` | `517.4` | **`104.1` (+6.0%)** | **`5.48 ms`** | `10.65` | **`365.0 MiB/s` (-39.8%)** | **`13 (249 ms)` (-35.0%)** | `1009 / 3348` | `670,718` |
+
+*Note:* Under `33.5 m/s` Elytra flight on `Sodium + Ferrum`, Ferrum's faster worldgen streams `+133` additional generated chunks (`+32` visible client chunks) into the GPU simultaneously within the same 25s window while cutting allocation rate `-45.5%`, GCs `-35.0%`, and lifting `1% Low +4.3%`.
+
+### 6C. `1080p` Low-RAM Stutter Stress (`1920×1080`, `-Xms1G -Xmx2G`, `elytra`, `n=3` Interleaved Medians)
+| Config (`-Xmx2G`) | Avg FPS | 1% Low | P99 Frame | Alloc Rate | Young GC Count | GC Pause Time |
+|---|---:|---:|---:|---:|---:|---:|
+| Vanilla (`-Xmx2G`) | `468.4` | `78.2` | `6.93 ms` | `658.6 MiB/s` | `93` | `677 ms` |
+| **Ferrum Standalone (`-Xmx2G`)** | **`545.1` (+16.4%)** | **`96.5` (+23.4%)** | **`5.71 ms` (-17.6%)** | **`313.7 MiB/s` (-52.4%)** | **`49` (-47.3%)** | **`428 ms` (-36.8%)** |
+| 6-Mod Stack (`-Xmx2G`) | `467.9` | `86.5` | `6.25 ms` | `568.7 MiB/s` | `85` | `570 ms` |
+| **7-Mod + Ferrum (`-Xmx2G`)** | `452.0` | **`87.4` (+1.0%)** | **`5.85 ms` (-6.4%)** | **`363.6 MiB/s` (-36.1%)** | **`53` (-37.6%)** | **`443 ms` (-22.3%)** |
+
+### 6D. `1080p` Full Stack + Real Iris Shaders (`MakeUp-UltraFast-9.6b.zip`, `1920×1080`, `flight`, `n=3` Interleaved Medians)
+| Config (`MakeUp-UltraFast 9.6b`) | Avg FPS | Med FPS | 1% Low | P99 Frame | Alloc Rate | Young GC (ms) | CoW Shares | Visual QA |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| 6-Mod + Shaders | `125.5` | `129.8` | `38.8` | `13.78 ms` | `583.8 MiB/s` | `16 (284 ms)` | `0` | Reference |
+| **7-Mod + Ferrum + Shaders** | `124.9` *(GPU-bound)* | `128.6` | **`40.2` (+3.6%)** | **`13.02 ms` (-5.5%)** | **`355.9 MiB/s` (-39.0%)** | **`13 (245 ms)` (-18.8%)** | `729,714` | **PASS** (zero artifacts) |
+
+### 6E. `v1.0.0` Dedicated Server SMP Stress (`ServerBenchmarkSuite`, `n=5`, Seed `20260401`)
+| Config | ChunkGen | ChunkLookup | BlkUpd | Shapes (`chk=895000`) | BiomeLocal (`chk=1640186`) | BiomeSweep (`chk=799536`) | AllocMed / Trial |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Vanilla Server | `705.1 ms` | `4.78 ms` | `75.4 ms` | `209.17 ms` | `20.10 ms` | `13.49 ms` | `589 MiB` |
+| **Ferrum AVX2** | **`675.3 ms` (-4.2%)** | **`4.06 ms` (-15.1%)** | `114.9 ms` | **`9.20 ms` (22.7×)** | **`8.38 ms` (2.40×)** | **`7.25 ms` (1.86×)** | **`151 MiB` (-74.4%)** |
+| Lithium + FerriteCore | `750.1 ms` | `2.89 ms` | `85.2 ms` | `178.65 ms` | `20.45 ms` | `13.72 ms` | `466 MiB` |
+| **Lithium + FerriteCore + Ferrum AVX2** | **`684.9 ms` (-8.7%)** | `3.01 ms` | **`70.8 ms` (-16.9%)** | `193.54 ms` *(delegated)* | **`8.04 ms` (2.54×)** | **`7.13 ms` (1.92×)** | **`340 MiB` (-27.0%)** |
+
+- **Multi-Dimension Stress Suite (`v100_stress`):** `100` Overworld (`2,789.9 ms`) + `25` Nether (`799.4 ms`) + `25` End (`193.4 ms`) + `2,048` cascading block updates + `16` explosions (`162.9 ms`) + `500` entities × `40` ticks (`1,010.5 ms`) + `Save=true`, `DimBiomeIso=true` — **`GC=+0 (+0 ms)`**!
+- **FFM Native Memory Leak Soak:** `NativeMemoryLeakSoakTest` (8 waves × 64 threads × 3,904 FFM calls, 0-ULP verified) → **`directDelta = 0 KiB`**; JDK 25 `-XX:NativeMemoryTracking=summary` across 10,000 FFM calls → **`Internal 1292→1293 KB`, `Other 28→28 KB` (`+0 KB` off-heap leak)**.

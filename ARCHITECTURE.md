@@ -84,3 +84,13 @@
 - `ferrum_smeared_perlin_add_volume(out_ptr, out_len, perms_ptr, ox, oy, oz, min_x..z, step_x..z, size_x..z, xz_scale, y_scale, fudge_y_scale, amp) -> i32` — hoists smeared Y preparation out of XZ iteration (rejects zero or non-finite `fudge_y_scale` with `-5`).
 - **Vectorization & precision guarantee:** All three kernels share a prepared-Y evaluation core using strict non-FMA IEEE-754 `_mm256_add_ps`/`_mm256_sub_ps`/`_mm256_mul_ps` (8-wide AVX2 loop), a 4-wide 128-bit VEX SIMD tail step for `rem >= 4`, and a matching scalar remainder — verified **0-ULP bit-for-bit identical** (`Float.floatToRawIntBits`) to Vanilla Minecraft `26.3`.
 - **GC safety:** Standard (non-`critical`) FFM downcalls against off-heap thread-local scratch segments prevent JEP 423 G1GC Eden pinning and allow immediate safepoints.
+
+
+---
+
+## `1.0.0` Multi-Loader & UX Architecture Addendum
+
+- **Shared Loader-Agnostic Core (`src/main` + `src/client`):** 100% of mixins, RenderPearl packing, wait-free sharded light tables, CoW `PalettedContainer`, `BlockState` render-shape cache, primitive `Climate$RTree`, `MaterialRuleCompiler`, FFM Rust ABI v3 bridge, `StutterDoctor`, `FerrumPulseHud`, and `FerrumConfigScreen` compile with zero Fabric/NeoForge imports (enforced by `MultiLoaderIsolationTest`).
+- **Platform SPI (`dev.ferrum.platform.FerrumPlatform`):** Thin `ServiceLoader` adapters in `src/fabric` (`FabricPlatformAdapter`, `FerrumFabricMod`, `FerrumFabricClientMod`, optional `FerrumModMenuIntegration`) and `neoforge/` (`NeoForgePlatformAdapter`, `FerrumNeoForgeMod`, `FerrumNeoForgeClient` registering `IConfigScreenFactory` and `RegisterKeyMappingsEvent`).
+- **Single-Source Access Widening:** `src/main/resources/ferrum.accesswidener` is the sole access-widening source; `:neoforge:generateAccessTransformer` (`GenerateAccessTransformerTask`, Gradle 9 configuration-cache clean) generates `META-INF/accesstransformer.cfg` automatically at build time.
+- **UX & Diagnostics Layer:** `HudPulseOverlayMixin` (`Hud#extractRenderState` TAIL, immediate volatile boolean return when `hud.pulseOverlay=false`, auto-hides on F1/F3) + 4 Hz reusable-array `FerrumPulseHud` sparkline + `StutterDoctor` + `FerrumConfigScreen` Live Session Impact & Modpack Synergy card (`FerrumMemoryStats` contention-free `LongAdder` counters).

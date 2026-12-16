@@ -6,6 +6,7 @@ import dev.ferrum.profiler.LatencyStats;
 import dev.ferrum.profiler.MemoryTelemetry;
 import dev.ferrum.profiler.PulseEngine;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.GameType;
@@ -36,6 +37,7 @@ public final class ClientBenchmarkRunner {
     private static final String BENCH_LABEL = readOption("ferrum.autoClientBench", "FERRUM_AUTO_CLIENT_BENCH", "");
     private static final String WORLD_NAME = readOption("ferrum.benchWorld", "FERRUM_BENCH_WORLD", "ferrum_bench");
     private static final String SCENARIO = readOption("ferrum.benchScenario", "FERRUM_BENCH_SCENARIO", "sweep").toLowerCase(Locale.ROOT);
+    private static final String SCREENSHOT_NAME = readOption("ferrum.benchScreenshot", "FERRUM_BENCH_SCREENSHOT", "");
     private static final long WARMUP_NANOS = Long.parseLong(readOption("ferrum.benchWarmupSec", "FERRUM_BENCH_WARMUP_SEC", "15")) * 1_000_000_000L;
     private static final long MEASURE_NANOS = Long.parseLong(readOption("ferrum.benchMeasureSec", "FERRUM_BENCH_MEASURE_SEC", "45")) * 1_000_000_000L;
     private static final int MAX_FRAMES = 131_072;
@@ -50,6 +52,7 @@ public final class ClientBenchmarkRunner {
     private static final long[] frameSamples = new long[MAX_FRAMES];
     private static int frameCount = 0;
     private static long lastServerMoveTick = -1L;
+    private static boolean screenshotTaken = false;
     private static boolean finished = false;
 
     private ClientBenchmarkRunner() {}
@@ -113,7 +116,21 @@ public final class ClientBenchmarkRunner {
         long elapsed = now - measureStartNanos;
         if (elapsed < MEASURE_NANOS && frameCount < MAX_FRAMES) {
             double sec = elapsed * 1e-9;
-            if ("flight".equals(SCENARIO)) {
+            if ("elytra".equals(SCENARIO)) {
+                // High-speed rocket-boosted Elytra cruise (~33.5 m/s) forcing relentless fresh chunk generation + meshing.
+                double targetX = 0.5 + sec * 33.5;
+                double targetZ = 0.5 + Math.sin(sec * 0.18) * 32.0;
+                double targetY = 128.0 + Math.sin(sec * 0.35) * 6.0;
+                float yaw = (float) (-90.0 + Math.cos(sec * 0.18) * 10.0);
+                float pitch = 16.0f;
+                long tickBucket = elapsed / 50_000_000L; // update server position at 20 Hz
+                if (tickBucket != lastServerMoveTick) {
+                    lastServerMoveTick = tickBucket;
+                    positionPlayerOnServer(mc, targetX, targetY, targetZ, yaw, pitch);
+                }
+                mc.player.setYRot(yaw);
+                mc.player.setXRot(pitch);
+            } else if ("flight".equals(SCENARIO)) {
                 // Continuous straight-and-sinusoidal flight forcing live chunk streaming + section compilation.
                 double targetX = 0.5 + sec * 24.0;
                 double targetZ = 0.5 + Math.sin(sec * 0.25) * 48.0;
@@ -131,6 +148,12 @@ public final class ClientBenchmarkRunner {
                 // Deterministic 360-degree camera sweep at fixed spawn overlook.
                 mc.player.setYRot((float) ((sec * 24.0) % 360.0));
                 mc.player.setXRot((float) (10.0 + Math.sin(sec * 0.6) * 18.0));
+            }
+            if (!screenshotTaken && !SCREENSHOT_NAME.isEmpty() && sec >= 5.0) {
+                screenshotTaken = true;
+                String fileName = SCREENSHOT_NAME.endsWith(".png") ? SCREENSHOT_NAME : (SCREENSHOT_NAME + ".png");
+                Screenshot.grab(mc.gameDirectory, fileName, mc.gameRenderer.mainRenderTarget(), 1,
+                        msg -> LOGGER.info("[Ferrum/ClientBench] Captured visual QA screenshot: {}", msg.getString()));
             }
             if (frameIntervalNanos > 0L) {
                 frameSamples[frameCount++] = frameIntervalNanos;

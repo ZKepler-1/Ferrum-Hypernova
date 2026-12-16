@@ -1,120 +1,116 @@
-# Ferrum Hypernova (`0.2.0-beta.1`)
+# Ferrum Hypernova (`1.0.0`)
 
 **PROCESS LESS. RENDER MORE.**
 
-A high-efficiency, reversible optimization engine for **Minecraft Java Edition `26.3`** (Fabric Loader `0.20.1+`, Fabric API `>=0.168.0+26.3`, Java `25`). Works cleanly **standalone** on vanilla RenderPearl *or* **stacked alongside Sodium, Lithium, FerriteCore, Iris, ImmediatelyFast, and EntityCulling** — with **zero mandatory dependencies** beyond Fabric API and **0-ULP bit-exact world generation**.
+A high-efficiency, reversible optimization engine for **Minecraft Java Edition `26.3`** — available natively for both **Fabric (`0.20.1+`)** and **NeoForge (`26.3.0.119+`)** on **Java `25`**. Works cleanly **standalone** on vanilla RenderPearl *or* **stacked alongside Sodium, Lithium, FerriteCore, Iris Shaders, ImmediatelyFast, and EntityCulling** — with **zero mandatory client JVM flags**, **zero Mixin conflicts**, and **0-ULP bit-exact world generation**.
 
 ---
 
 ## Why Ferrum Hypernova?
 
-- **Faster standalone rendering on MC `26.3` RenderPearl:** Direct primitive indirect GPU packing, reusable flat `int[]` staging buffers copied via `MemorySegment.copy`, collision-free per-layer reference-identity draw-group matching, and flattened section slice caching lift client flight medians **+41.0%** (`523.2 → 737.8 FPS`) while slashing allocation rate **-57.3%** (`674.3 → 288.1 MiB/s`).
-- **Real gains *on top of* Sodium:** Automatically yields chunk rendering to Sodium with zero mixin conflicts while accelerating light snapshots, worldgen noise & density buffers, biome queries, and `PalettedContainer` lookups — delivering **+6.7% FPS** (`562.7 → 600.4 FPS`, non-overlapping), **-43.2% allocation rate**, **-36.4% GC count**, and **-35.2% heap** on `Sodium 0.9.4 + Ferrum`.
-- **Verified-disjoint coexistence with Lithium & FerriteCore:** Only delegates mixins that actually overlap (`Shapes` → Lithium, chunk rendering → Sodium, light → ScalableLux/Starlight). Biome cache, `Climate$RTree`, and `PalettedContainer` fast paths stay active alongside Lithium `0.26.6` and FerriteCore `9.0.0` (reversible via `compat.strictDelegate=true`).
-- **Built-in QoL & diagnostics:** Zero-dependency native in-game config screen (`/ferrumclient config` or optional **Mod Menu** button), live-toggleable single-line **F3** status indicator, color-formatted commands with one-click **`[Copy Diagnostics]`**, automatic **`SystemReport`** crash-log entry, schema auto-migration, and full **English (`en_us`)** + **Portuguese (`pt_br`)** localization.
-- **Bit-exact worldgen & GC-safe native speed:** Every Perlin, `NoiseStack`, `SmearedPerlin`, and `Xoroshiro` optimization matches vanilla `26.3` to **0 ULP** (`Float.floatToRawIntBits`). Includes an optional **Rust FFM AVX2** native library (ABI v3, safepoint-safe off-heap scratch — zero G1GC pinning) with a **100% pure-Java fallback**.
+- **Faster standalone rendering on MC `26.3` RenderPearl:** Direct primitive indirect GPU packing, reusable flat `int[]` staging buffers (`MemorySegment.copy`), collision-free per-layer draw-group matching, and flattened section slice caching deliver **`+41.0%` FPS at 720p** (`523.2 → 737.8 FPS`) and **`+19.5%` FPS / `+26.0%` 1% Low at 1080p Elytra flight** (`477.9 → 571.3 FPS`, outperforming Sodium `0.9.4` standalone at `483.0 FPS` while cutting allocation rate by **-53.9%**).
+- **Genuinely complementary *on top of* Sodium, Lithium, FerriteCore & Iris:** Automatically yields chunk rendering to Sodium/Embeddium, shape collisions to Lithium, and light engines to ScalableLux/Starlight — while accelerating the hotspots they leave untouched:
+  - **Copy-on-Write `PalettedContainer.copy()`** (`98.3%` zero-copy shares inside Sodium's `ClonedChunkSection` — avoiding `500–730k` chunk section copies per 25–30s!).
+  - **Wait-Free 256-Shard Light Snapshot Table** (eliminates vanilla `Long2ObjectOpenHashMap.clone()` churn).
+  - **Primitive 6-Long `Climate$RTree` & Compiled Surface `MaterialRuleCompiler`** (eliminates `TargetPoint`, `BlockPos.offset`, and `BulkSectionAccess` worldgen churn).
+  - **1-Byte `BlockState` RenderShape + `ClassValue` `skipRendering` Cache** (cuts `Sodium-ChunkWorker` virtual dispatch).
+- **Crushes Low-RAM (`-Xmx2G`) GC stutters & smoothes Iris Shaders:** Cuts Young GC pauses by **`-37.6%` to `-47.3%`** under tight `2 GiB` heaps during `1080p` Elytra chunk generation, and improves **1% Low (`+3.6%`)**, **P99 (`-5.5%`)**, and **allocations (`-39.0%`)** with **Iris `1.12.3` + `MakeUp-UltraFast` shaders** at `1080p` (visually audited — zero sky/water/shadow artifacts).
+- **Massive Dedicated Server SMP gains (Standalone *and* with Lithium + FerriteCore):** Cuts server allocations by **`-74.4%`** standalone (`589 → 151 MiB/trial`) and **`-27.0%` further** on top of `Lithium + FerriteCore` (`466 → 340 MiB/trial`), with **`-8.7%` faster chunk generation**, **`2.5×` faster biome queries**, and **zero GC pauses** across multi-dimension explosion/entity stress suites.
+- **Built-in QoL & Diagnostics (Zero External UI Dependencies):**
+  - Native in-game **Config & Live Impact Dashboard** (`/ferrumclient config`, Fabric **Mod Menu**, and NeoForge native **Mods → Config** button) showing real-time **CoW MiB saved**, **light shards published**, **Modpack Synergy**, and one-click **`[Copy Report]`**.
+  - Optional zero-overhead **Pulse Mini-HUD** (`/ferrumclient hud`, off by default — literally one boolean check when disabled, auto-hides on F1/F3) displaying `FPS | 1% Low | MSPT/P99` + live color-coded frametime sparkline.
+  - Built-in **Stutter Doctor** (`/ferrumclient doctor`) diagnosing GC pressure, heap saturation, chunk meshing, or tick bottlenecks with localized English (`en_us`) & Brazilian Portuguese (`pt_br`) tips.
+  - Unbound-by-default keybindings (zero modpack key conflicts), cached single-line **F3** status (`hud.f3Info`), automatic `SystemReport` crash diagnostics, and auto-migrating config schema v4.
+- **Bit-exact worldgen & leak-free optional Rust FFM AVX2 (ABI v3):** Zero external Rust crates, built strictly from source in GitHub Actions with SLSA provenance (`windows-x86_64`, `linux-x86_64`, `linux-aarch64` tested under QEMU, plus `-purejava.jar` variants). Verified **0 KiB off-heap leak** via JDK 25 Native Memory Tracking (`-XX:NativeMemoryTracking=summary`) across 10,000 FFM calls and 64 worker threads.
 
 ---
 
-## Verified Benchmark Results (`n=5` Cold-JVM Medians)
+## Verified Benchmark Results (Cold-JVM Medians)
 
-> **Test Environment (`0.2.0` Gen 2, `10s` warmup / `30s` measure, 5 clean cold JVMs per row):**  
-> AMD Ryzen 5 5600G (65W PPT) · NVIDIA GTX 1660 SUPER · 16 GiB RAM · Windows 11 x86-64 · Eclipse Temurin JDK `25.0.5.1+2-LTS` (`-Xms2G -Xmx3G -XX:+UseG1GC`) · Minecraft `26.3` · `1280×720` · Render Distance `16` · Simulation Distance `12` · VSync Off · Seed `20260401`.  
-> *Full `n=5` trial ranges, commit lineage, `0.1.0-alpha.1` deltas, and JFR profiles live in [BENCHMARK_RESULTS.md](BENCHMARK_RESULTS.md).*
+> **Test Environment:** AMD Ryzen 5 5600G (65W PPT) · NVIDIA GTX 1660 SUPER · 16 GiB RAM · Windows 11 x86-64 · Eclipse Temurin JDK `25.0.5.1+2-LTS` (`-XX:+UseG1GC`) · Minecraft `26.3` · Render Distance `16` · Simulation Distance `12` · VSync Off · Seed `20260401`.  
+> *Full per-trial breakdowns, `720p` sweeps, NeoForge live runs, and FFM NMT soak logs live in [BENCHMARK_RESULTS.md](BENCHMARK_RESULTS.md).*
 
-| Configuration / Scenario (`n=5` medians) | Baseline | **Ferrum Hypernova (`0.2.0`)** | Delta vs Baseline |
-|---|---:|---:|---|
-| **Standalone Client Flight** Avg FPS | `523.2` `[511.3..533.1]` | **`737.8`** `[728.4..747.3]` *(default `AUTO`)* | **+41.0%** *(zero overlap)* |
-| **Standalone Client Flight** Median FPS | `625.2` | **`859.0`** | **+37.4%** |
-| **Standalone Client Flight** 1% / 0.1% Low | `90.2` / `27.4 FPS` | **`130.0` / `33.8 FPS`** | **+44.1% / +23.4%** |
-| **Standalone Client Flight** P95 / P99 Frame | `3.84 / 5.99 ms` | **`2.34 / 4.37 ms`** | **-39.1% / -27.0%** |
-| **Standalone Client Flight** Alloc / Young GC | `674.3 MiB/s` · `28 (449 ms)` | **`288.1 MiB/s` · `14 (309 ms)`** | **-57.3% alloc · -50.0% GCs** |
-| **Standalone Client Sweep** Avg / 1% Low | `962.7` / `199.1` *(`0.1.0`)* | **`994.4`** `[988.1..998.1]` / **`225.8`** | **+3.3% FPS · +13.4% 1% low · `115.9 MiB/s`** |
-| **vs Sodium `0.9.4` Alone** Flight | `562.7 FPS` · `630.2 MiB/s` | **`737.8 FPS` · `288.1 MiB/s`** | **+31.1% FPS · -54.3% alloc** |
-| **Sodium `0.9.4` + Ferrum** Flight | `562.7` `[546.3..565.7]` · `630.2 MiB/s` · `22 GCs` | **`600.4`** `[587.0..606.1]` · **`357.7 MiB/s` · `14 GCs`** | **+6.7% FPS *(zero overlap)* · -43.2% alloc · -36.4% GCs** |
-| **Sodium `0.9.4` + Ferrum** Sweep | `920.3` / `185.8` *(`0.1.0`)* | **`948.8`** `[943.3..964.5]` / **`219.9`** | **+3.1% FPS · +18.4% 1% low · `170.7 MiB/s`** |
-| **7-Mod Stack + Ferrum** Flight *(vs 6-mod)*\* | `572.2` `[553.0..579.2]` · `1% 114.2` · `554.6 MiB/s` · `20 GCs` | `564.2` `[527.6..576.8]` · **`1% 121.9`** · **`362.9 MiB/s` · `14 GCs`** | **+6.7% 1% low · -34.6% alloc · -30.0% GCs** *(-1.4% avg, overlapping)* |
-| **Dedicated Server ChunkGen** (`n=5`) | `731.4 ms` | **`659.0 ms`** *(AVX2)* / `706.0 ms` *(Java)* | **-9.9%** *(AVX2)* / `-3.5%` *(Java)* |
-| **Dedicated Server Shapes** (`chk=895000`) | `195.10 ms` | **`22.99 ms`** *(AVX2)* / **`18.10 ms`** *(Java)* | **8.49×–10.78× faster** |
-| **Dedicated Server BiomeLocal / Sweep** | `19.94 / 13.47 ms` | **`8.60 / 7.16 ms`** | **2.32× / 1.88× faster** |
-| **Dedicated Server Alloc / Trial** | `594 MiB` | **`175 MiB`** | **-70.5% alloc** |
+### 1. Real-World `1080p` Benchmarks (`1920×1080`, Interleaved Paired A/B, `n=3`)
 
-*\*6-mod baseline: Sodium `0.9.4`, Lithium `0.26.6`, FerriteCore `9.0.0`, Iris `1.12.3`, ImmediatelyFast `1.17.1`, EntityCulling `1.12.3`. Real-world FPS varies by GPU, CPU power envelope, render distance, shaders, and modpack.*
+| Scenario (`1920×1080`, RD 16) | Baseline | **+ Ferrum `1.0.0`** | Measured Delta |
+|---|---|---|---|
+| **Elytra New-Chunk Flight** *(Vanilla → Ferrum)* | `477.9 FPS` · `1% 83.9` · `P99 5.88ms` · `687.3 MiB/s` · `23 GC` | **`571.3 FPS`** · **`1% 105.7`** · **`P99 5.12ms`** · **`316.9 MiB/s`** · **`16 GC`** | **`+19.5%` FPS · `+26.0%` 1% Low · `-53.9%` alloc · `-30.4%` GCs** |
+| **Elytra New-Chunk Flight** *(Sodium `0.9.4` → +Ferrum)* | `483.0 FPS` · `1% 96.4` · `674.9 MiB/s` · `20 GC` · `3287 chunks` | `478.4 FPS` · **`1% 100.5`** · **`367.9 MiB/s`** · **`13 GC`** · **`3420 chunks`** | **`+4.3%` 1% Low · `-45.5%` alloc · `-35.0%` GCs · `+133` more chunks streamed** |
+| **Elytra New-Chunk Flight** *(6-Mod Stack\* → 7-Mod)* | `463.4 FPS` · `1% 98.2` · `606.8 MiB/s` · `20 GC` | `460.6 FPS` · **`1% 104.1`** · **`365.0 MiB/s`** · **`13 GC`** | **`+6.0%` 1% Low · `-39.8%` alloc · `-35.0%` GCs** |
+| **Low-RAM `-Xmx2G` Elytra** *(Vanilla → Ferrum)* | `468.4 FPS` · `1% 78.2` · `P99 6.93ms` · **`93 GC (677ms)`** | **`545.1 FPS`** · **`1% 96.5`** · **`P99 5.71ms`** · **`49 GC (428ms)`** | **`+16.4%` FPS · `+23.4%` 1% Low · `-47.3%` GC pauses · `-52.4%` alloc** |
+| **Low-RAM `-Xmx2G` Elytra** *(6-Mod → 7-Mod)* | `P99 6.25ms` · `568.7 MiB/s` · **`85 GC (570ms)`** | **`P99 5.85ms`** · **`363.6 MiB/s`** · **`53 GC (443ms)`** | **`-6.4%` P99 · `-36.1%` alloc · `-37.6%` GC pauses** |
+| **Iris Shaders (`MakeUp-UltraFast`)** *(6-Mod → 7-Mod, GPU-bound)* | `125.5 FPS` · `1% 38.8` · `P99 13.78ms` · `583.8 MiB/s` · `16 GC` | `124.9 FPS` · **`1% 40.2`** · **`P99 13.02ms`** · **`355.9 MiB/s`** · **`13 GC`** | **`+3.6%` 1% Low · `-5.5%` P99 · `-39.0%` alloc · `-18.8%` GCs** |
 
----
+### 2. CPU-Bound `720p` Benchmarks (`1280×720`, `n=5` Medians) & Dedicated Server SMP (`n=5`)
 
-## What's New in `0.2.0-beta.1`
+| Scenario | Baseline | **Ferrum `1.0.0`** | Measured Delta |
+|---|---|---|---|
+| **720p Flight** *(Vanilla → Ferrum Standalone)* | `523.2 FPS` · `1% 90.2` · `674.3 MiB/s` · `28 GC` | **`737.8 FPS`** · **`1% 130.0`** · **`288.1 MiB/s`** · **`14 GC`** | **`+41.0%` FPS · `+44.1%` 1% Low · `-57.3%` alloc · `-50.0%` GCs** |
+| **720p Flight** *(Sodium `0.9.4` → Sodium + Ferrum)* | `562.7 FPS` · `630.2 MiB/s` · `22 GC` | **`600.4 FPS`** · **`357.7 MiB/s`** · **`14 GC`** | **`+6.7%` FPS · `-43.2%` alloc · `-36.4%` GCs** |
+| **720p Flight** *(6-Mod Stack\* → 7-Mod Interleaved)* | `570.4 FPS` · `1% 118.3` · `P99 4.54ms` · `559.2 MiB/s` · `20 GC` | **`572.6 FPS`** · **`1% 129.0`** · **`P99 4.44ms`** · **`340.3 MiB/s`** · **`13 GC`** | **100% Positive: `+0.4%` Avg · `+9.0%` 1% Low · `-39.1%` alloc · `-35.0%` GCs** |
+| **Dedicated Server** *(Vanilla → Ferrum AVX2)* | `ChunkGen 705.1ms` · `Shapes 209.2ms` · `BiomeL 20.1ms` · `589 MiB` | **`675.3ms`** · **`9.20ms`** · **`8.38ms`** · **`151 MiB`** | **`-4.2%` ChunkGen · `22.7×` Shapes · `2.4×` Biomes · `-74.4%` alloc** |
+| **Dedicated Server** *(Lithium+FerriteCore → +Ferrum AVX2)* | `ChunkGen 750.1ms` · `BlkUpd 85.2ms` · `BiomeL 20.45ms` · `466 MiB` | **`684.9ms`** · **`70.8ms`** · **`8.04ms`** · **`340 MiB`** | **`-8.7%` ChunkGen · `-16.9%` BlkUpd · `2.5×` Biomes · `-27.0%` alloc** |
 
-- **Command permission hardening:** `/ferrum` subcommands (`status`, `compat`, `pulse`) now require MC `26.3` **Gamemaster (OP 2+)** permission (`Commands.LEVEL_GAMEMASTERS`). `/ferrum bench` requires **Owner (OP 4)** permission (`Commands.LEVEL_OWNERS`) **and** either the server console or `-Dferrum.enableBenchCommand=true` to protect live worlds from accidental block mutation and tick stalls.
-- **Split client & server `BiomeQueryCache` epochs:** Client chunk load/unload events no longer invalidate the integrated server's biome cache during singleplayer flight, and leaving a world/server clears cached `Holder<Biome>` references immediately via `ClientPlayConnectionEvents.DISCONNECT`.
-- **Config schema v3 with automatic migration:** Upgrades existing v1 and v2 `config/ferrum-hypernova.properties` files in place while preserving every user setting (never persisting transient `-Dferrum.*` flags). Adds `hud.f3Info=true` and thread-safe live setters.
-- **Zero-dependency in-game Config Screen (`/ferrumclient config`):** Two-tab native MC `26.3` UI (*Performance & Options* + read-only *Compatibility & Status* ledger) with tooltips, yellow `*` restart-required markers, live application for HUD/telemetry/adaptive/native policy, **Reset Defaults**, and optional **Mod Menu** (`>=21.0.0`) entrypoint (no crash when Mod Menu is absent).
-- **Toggleable single-line F3 debug entry (`hud.f3Info`):** Displays a revision-cached one-liner standalone and alongside Sodium — zero allocations and zero work when F3 is hidden or toggled off.
-- **Color-formatted commands & one-click bug-report copy:** Adds `/ferrumclient status` and `/ferrumclient compat` for non-OP multiplayer checks plus clickable `[Copy Diagnostics]` (`ClickEvent.CopyToClipboard`) buttons.
-- **Crash-report integration, icon & localization:** Always-on crash-safe `"Ferrum Hypernova"` entry in Minecraft's `SystemReport`, 512×512 PNG mod icon, `fabric.mod.json` metadata (`contact`, `icon`, `breaks` `iris <1.12.3`), and matching `en_us` / `pt_br` translations.
-- **Cross-platform Rust CI workflow:** Added `.github/workflows/ci-release.yml` building & testing `ferrum_bridge` (ABI v3) on `windows-x86_64`, `linux-x86_64`, and `macos-aarch64`.
+*\*6-mod stack: Sodium `0.9.4`, Lithium `0.26.6`, FerriteCore `9.0.0`, Iris `1.12.3`, ImmediatelyFast `1.17.1`, EntityCulling `1.12.3`. Real-world FPS varies by GPU, CPU power limit, shaders, and modpack.*
 
 ---
 
-## Installation
+## Installation (Fabric & NeoForge `26.3`)
 
-1. Install **Minecraft Java Edition `26.3`**, **Fabric Loader `0.20.1+`**, **Fabric API `>=0.168.0+26.3`**, and **Java `25+`**.
-2. Drop `ferrum-hypernova-0.2.0-beta.1.jar` into `.minecraft/mods/` (or your dedicated server's `mods/` folder).
-3. *(Optional)* Install **Mod Menu `21.0.0+`** to open Ferrum's settings screen from the Mods list — or simply run `/ferrumclient config` in-game.
+- **Fabric:** Install **Minecraft `26.3`**, **Fabric Loader `0.20.1+`**, **Fabric API `>=0.168.0+26.3`**, and **Java `25+`**. Drop `ferrum-hypernova-1.0.0+mc26.3-fabric.jar` into `mods/`. *(Optional: **Mod Menu `21.0.0+`** — or use `/ferrumclient config`.)*
+- **NeoForge:** Install **Minecraft `26.3`**, **NeoForge `26.3.0.119+`**, and **Java `25+`**. Drop `ferrum-hypernova-1.0.0+mc26.3-neoforge.jar` into `mods/`. Open settings via NeoForge's native **Mods → Ferrum Hypernova → Config** button or `/ferrumclient config`.
+- **Pure-Java Variants (`-purejava.jar`):** Zero native binaries bundled — identical gameplay & worldgen optimizations using the 0-ULP Java 25 engine.
 
 ### FAQ: Do I need JVM flags?
 
-**No — ordinary Minecraft clients need zero JVM flags.** Out of the box (with no extra launch arguments), Ferrum runs its 0-ULP bit-exact `JAVA_FAST` worldgen path and all rendering, light, memory, and biome optimizations at full client speed (`740.8 FPS` vs `737.8 FPS` under default `AUTO` with native loaded).
+**No — ordinary Minecraft clients need zero JVM flags.** Out of the box, Ferrum runs its 0-ULP bit-exact `JAVA_FAST` worldgen path plus every rendering, light-shard, CoW memory, and biome optimization at full speed.
 
-**Optional server / workstation AVX2 bonus:** Adding `--enable-native-access=ALL-UNNAMED` enables the bundled Rust FFM AVX2 library (`ferrum_bridge`, ABI v3). On **dedicated servers**, this speeds chunk generation by **-9.9%** vs vanilla (`659.0` vs `706.0 ms` pure Java). On **clients** under the default `BALANCED` profile (`native.clientPolicy=AUTO`), AVX2 assists initial spawn/loading screens and automatically pauses during active 3D rendering so power-limited CPUs (e.g., 65W laptops/desktops) keep full single-core boost clocks for the render thread.
+**Optional dedicated server / workstation AVX2 bonus:** Adding `--enable-native-access=ALL-UNNAMED` activates the optional Rust FFM AVX2 library (`ferrum_bridge`, ABI v3) for faster server chunk generation (`-8.7%` on top of Lithium + FerriteCore). On clients under default `BALANCED` (`native.clientPolicy=AUTO`), AVX2 automatically yields during active 3D rendering so power-limited CPUs (e.g., 65W laptops/desktops) retain full single-core boost clocks.
 
 ---
 
-## Config GUI & Commands Quick-Start
+## Config GUI, Pulse Mini-HUD & Commands
 
-- **In-game GUI:** Run `/ferrumclient config` *(works in singleplayer and multiplayer, no Mod Menu required)* or open via Mod Menu.
-- **Config file:** `config/ferrum-hypernova.properties` (schema v3, auto-generated & auto-migrated — see [CONFIG.md](CONFIG.md)).
+- **In-game GUI:** `/ferrumclient config`, Mod Menu (Fabric), NeoForge Mods → Config, or bind a key under **Controls → Ferrum Hypernova** (unbound by default).
+- **Config file:** `config/ferrum-hypernova.properties` (schema v4, auto-generated & auto-migrated — see [CONFIG.md](CONFIG.md)).
 
 | Command | Permission | Description |
 |---|---|---|
-| `/ferrumclient config` | Client (anyone) | Opens the native Ferrum configuration & compatibility screen. |
-| `/ferrumclient status` | Client (anyone) | Color-formatted client profile, native bridge, adaptive state, companions + `[Copy Diagnostics]`. |
-| `/ferrumclient compat` | Client (anyone) | Full client capability ownership ledger + `[Copy Diagnostics]`. |
-| `/ferrumclient pulse` / `reset` | Client (anyone) | Displays or resets the rolling FPS, frame percentile, and section-compile window. |
-| `/ferrum status` | OP 2+ / Console | Server profile, modules, native bridge, adaptive routing + `[Copy Diagnostics]`. |
-| `/ferrum compat` | OP 2+ / Console | Full server capability delegation ledger + `[Copy Diagnostics]`. |
-| `/ferrum pulse` | OP 2+ / Console | Rolling server MSPT, heap/direct memory, GC counters, and bottleneck tag. |
-| `/ferrum bench <label> [trials]` | OP 4 + flag / Console | Runs the deterministic server benchmark suite (requires server console or `-Dferrum.enableBenchCommand=true` on a **disposable test world**). |
+| `/ferrumclient config` | Client (anyone) | Opens the native Config & Live Impact Dashboard (CoW MiB saved, Modpack Synergy, Capability Ledger, `[Copy Report]`). |
+| `/ferrumclient hud` | Client (anyone) | Toggles the optional top-left **Pulse Mini-HUD** + live frametime sparkline (zero cost when off; auto-hides on F1/F3). |
+| `/ferrumclient doctor` | Client (anyone) | Runs **Stutter Doctor** to diagnose GC, heap pressure, tick load, or chunk-mesh spikes with actionable localized tips. |
+| `/ferrumclient pulse` / `reset` | Client (anyone) | Shows live FPS, 1% Low, P95/P99, CoW/light session savings, or resets the rolling window. |
+| `/ferrumclient status` / `compat` | Client (anyone) | Color-formatted client diagnostics & capability ownership ledger + `[Copy Diagnostics]`. |
+| `/ferrum status` / `compat` / `pulse` | OP 2+ / Console | Server profile, modules, native bridge, adaptive dispatch, MSPT, and delegation ledger. |
+| `/ferrum bench <label> [trials]` | OP 4 + flag / Console | Deterministic server benchmark suite (requires server console or `-Dferrum.enableBenchCommand=true` on a disposable world). |
 
 ---
 
 ## Building From Source
 
-Requirements: **JDK `25`** (pinned via `gradle/gradle-daemon-jvm.properties`) and **Rust** (`cargo` / `rustc`).
+Requirements: **JDK `25`** and **Rust `1.100.1`** (`native/rust-toolchain.toml`).
 
 ```powershell
-# Full Windows x86-64 release bundle (Rust tests + DLL + Gradle test/AW/build + dist/ + SHA256SUMS)
-.\scripts\build-release.ps1
-
-# Native Rust library only
+# Rust unit tests + release native library (locked)
 .\scripts\build-native.ps1
 
-# Java build, Access Widener check, and differential unit tests
-.\gradlew.bat test validateAccessWidener build --no-daemon
+# Dual-loader Java 25 build (Fabric + NeoForge + purejava + 44 unit/differential/soak tests)
+.\gradlew.bat clean :test :validateAccessWidener :build :neoforge:build --no-daemon
 
-# Automated reproducible benchmarks
-.\scripts\run-benchmarks.ps1 -Mode server -Label my_test -Passthrough false -Trials 5
-.\scripts\run-benchmarks.ps1 -Mode client -Label my_flight -Passthrough false -Scenario flight -WarmupSec 10 -MeasureSec 30 -Trials 5
-.\scripts\summarize-reports.ps1
+# Full local Windows release bundle + SHA256SUMS
+.\scripts\build-release.ps1
+
+# Automated 1080p reproducible benchmarks
+.\scripts\run-benchmarks.ps1 -Mode client -Label test_1080p -Scenario elytra -Width 1920 -Height 1080 -Trials 3
 ```
 
 ## Documentation
-- [ARCHITECTURE.md](ARCHITECTURE.md) — Implemented subsystems, threading model, mixin gating map, Rust ABI v3.
-- [BENCHMARK_RESULTS.md](BENCHMARK_RESULTS.md) — Multi-trial `n=5` A/B/C/D/E benchmarks, `0.1.0-alpha.1` deltas, and JFR profiles.
-- [COMPATIBILITY_MATRIX.md](COMPATIBILITY_MATRIX.md) — Verified companion mods, bytecode-audited disjoint coexistence, and delegation rules.
-- [CONFIG.md](CONFIG.md) — Schema v3 configuration reference, auto-migration, live toggles, profile scaling, and overrides.
-- [DECISIONS.md](DECISIONS.md) — Architectural Decision Records (`ADR-001`–`ADR-030`, including rejected experiments).
-- [FERRUM_PROGRESS.md](FERRUM_PROGRESS.md) — Release milestone log, test counts, verification results, and future backlog.
+- [ARCHITECTURE.md](ARCHITECTURE.md) — Shared multi-loader core, Fabric/NeoForge adapters, mixin gating map, Rust ABI v3.
+- [BENCHMARK_RESULTS.md](BENCHMARK_RESULTS.md) — Full `1080p`, Low-RAM `-Xmx2G`, Iris Shader, `720p`, Dedicated Server, and FFM NMT soak results.
+- [COMPATIBILITY_MATRIX.md](COMPATIBILITY_MATRIX.md) — Companion mods, visual shader QA, and verified-disjoint delegation rules.
+- [CONFIG.md](CONFIG.md) — Schema v4 configuration reference, live toggles, profiles, and benchmark flags.
+- [MODRINTH_REVIEW_NOTES.md](MODRINTH_REVIEW_NOTES.md) — Security & reproducible Rust CI build verification guide for platform moderators.
+- [DECISIONS.md](DECISIONS.md) & [FERRUM_PROGRESS.md](FERRUM_PROGRESS.md) — Architectural Decision Records and engineering milestone log.
 
 ## License
 MIT — see [LICENSE](LICENSE).

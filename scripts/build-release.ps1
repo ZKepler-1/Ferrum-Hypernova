@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
-$version = "0.2.0-beta.2"
+$version = "1.0.0"
 $stage = Join-Path $root "dist\ferrum-hypernova-$version"
 
 Write-Host "=== [1/4] Building & testing Rust native library (ferrum_bridge.dll) ==="
@@ -26,16 +26,20 @@ Copy-Item -Force "$root\neoforge\build\libs\ferrum-hypernova-*.jar" "$stage\"
 Copy-Item -Force "$root\src\main\resources\natives\windows-x86_64\ferrum_bridge.dll" "$stage\natives\windows-x86_64\"
 
 @'
-# Ferrum Hypernova Default Stable Configuration (schema v3)
+# Ferrum Hypernova Default Stable Configuration (schema v4)
 # Copy to .minecraft/config/ferrum-hypernova.properties (auto-generated and auto-migrated if older).
 # Set any opt.* flag to false to revert that optimization to vanilla behavior.
 # profile: CONSERVATIVE | BALANCED | AGGRESSIVE
 # native.clientPolicy: AUTO | JAVA_PREFERRED | FORCE_NATIVE
 # hud.f3Info: show compact Ferrum status line on the F3 debug screen (live)
-schemaVersion=3
+# hud.pulseOverlay: show optional top-left Pulse mini-HUD pill (live, zero cost when false)
+# hud.pulseSparkline: show frametime sparkline inside the Pulse mini-HUD pill (live)
+schemaVersion=4
 profile=BALANCED
 native.clientPolicy=AUTO
 hud.f3Info=true
+hud.pulseOverlay=false
+hud.pulseSparkline=true
 telemetry.enabled=true
 telemetry.periodicLog=false
 telemetry.logIntervalSeconds=30

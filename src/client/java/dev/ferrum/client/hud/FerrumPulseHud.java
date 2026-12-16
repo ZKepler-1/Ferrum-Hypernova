@@ -21,8 +21,8 @@ import java.util.Arrays;
  * </ul>
  */
 public final class FerrumPulseHud {
-    private static final int SPARK_SAMPLES = 48;
-    private static final int SPARK_BARS = 24; // 24 peak-preserving 2-frame buckets (half the GUI quad allocations)
+    private static final int SPARK_SAMPLES = 64;
+    private static final int MAX_SPARK_BARS = 32; // peak-preserving 2-frame buckets filling innerW cleanly
     private static final int STATS_WINDOW = 256;
     private static final int TICK_WINDOW = 40;
     private static final long REFRESH_INTERVAL_NS = 250_000_000L; // 4 Hz text stats update
@@ -31,7 +31,7 @@ public final class FerrumPulseHud {
     private static final int PAD_Y = 5;
     private static final int BAR_W = 5;
     private static final int BAR_GAP = 1;
-    private static final int GRAPH_W = SPARK_BARS * (BAR_W + BAR_GAP) - BAR_GAP; // 143 px
+    private static final int MIN_GRAPH_W = 24 * (BAR_W + BAR_GAP) - BAR_GAP; // 143 px
     private static final int GRAPH_H = 16;
 
     // Reusable render-thread-only scratch arrays (zero hot-path array allocations)
@@ -48,7 +48,7 @@ public final class FerrumPulseHud {
     private static int cachedFpsOffsetX = 42;
     private static int cachedLowOffsetX = 86;
     private static int cachedTailOffsetX = 122;
-    private static int cachedTextRowW = GRAPH_W;
+    private static int cachedTextRowW = MIN_GRAPH_W;
     private static double cachedMedianMs = 8.0;
     private static double cachedCeilingMs = 20.0;
 
@@ -78,7 +78,7 @@ public final class FerrumPulseHud {
         boolean showSparkline = k.config().hudPulseSparklineEnabled();
         int boxX = 6;
         int boxY = 6;
-        int innerW = showSparkline ? Math.max(GRAPH_W, cachedTextRowW) : cachedTextRowW;
+        int innerW = showSparkline ? Math.max(MIN_GRAPH_W, cachedTextRowW) : cachedTextRowW;
         int boxW = innerW + PAD_X * 2;
         int boxH = showSparkline ? (PAD_Y + 10 + 4 + GRAPH_H + PAD_Y) : (PAD_Y + 9 + PAD_Y);
 
@@ -107,10 +107,12 @@ public final class FerrumPulseHud {
                 graphics.fill(gx, refY, gx + innerW, refY + 1, 0x33FFFFFF);
             }
 
+            int stride = BAR_W + BAR_GAP;
+            int visibleBars = Math.max(1, Math.min(MAX_SPARK_BARS, (innerW + BAR_GAP) / stride));
+            int graphRightEdge = gx + innerW;
             int count = pulse.copyRecentFrameNanos(SPARK_NANOS);
             if (count > 0) {
-                int buckets = Math.min(SPARK_BARS, (count + 1) >>> 1);
-                int barStartIdx = SPARK_BARS - buckets;
+                int buckets = Math.min(visibleBars, (count + 1) >>> 1);
                 double medMs = Math.max(0.5, cachedMedianMs);
                 for (int b = 0; b < buckets; b++) {
                     int s0 = count - (buckets - b) * 2;
@@ -132,8 +134,10 @@ public final class FerrumPulseHud {
                     } else {
                         color = 0xD900E5FF; // calm cyan frame
                     }
-                    int bx = gx + (barStartIdx + b) * (BAR_W + BAR_GAP);
-                    graphics.fill(bx, gy + GRAPH_H - barH, bx + BAR_W, gy + GRAPH_H, color);
+                    int bx = graphRightEdge - (buckets - b) * stride + BAR_GAP;
+                    if (bx >= gx) {
+                        graphics.fill(bx, gy + GRAPH_H - barH, Math.min(graphRightEdge, bx + BAR_W), gy + GRAPH_H, color);
+                    }
                 }
             }
         }
