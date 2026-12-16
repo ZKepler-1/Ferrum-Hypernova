@@ -1,6 +1,7 @@
 package dev.ferrum.client.benchmark;
 
 import dev.ferrum.core.FerrumKernel;
+import dev.ferrum.memory.FerrumMemoryStats;
 import dev.ferrum.profiler.LatencyStats;
 import dev.ferrum.profiler.MemoryTelemetry;
 import dev.ferrum.profiler.PulseEngine;
@@ -185,18 +186,25 @@ public final class ClientBenchmarkRunner {
         int renderDist = mc.options.renderDistance().get();
         int simDist = mc.options.simulationDistance().get();
         String throttle = String.valueOf(mc.getFramerateLimitTracker().getThrottleReason());
+        int clientLoadedChunks = mc.level != null ? mc.level.getChunkSource().getLoadedChunksCount() : 0;
+        MinecraftServer srv = mc.getSingleplayerServer();
+        int serverLoadedChunks = (srv != null && srv.overworld() != null)
+                ? srv.overworld().getChunkSource().getLoadedChunksCount() : 0;
+        long cowShares = FerrumMemoryStats.cowShares();
+        long cowDetaches = FerrumMemoryStats.cowDetaches();
 
         String summary = String.format(Locale.ROOT,
                 "[Ferrum ClientBench:%s | %s | passthrough=%s | rd=%d sim=%d | throttle=%s] " +
                         "Frames=%d (%.1fs) | SessionFPS=%.1f | AvgFPS=%.1f | MedFPS=%.1f | 1%%Low=%.1f | 0.1%%Low=%.1f | " +
                         "AvgMs=%.2f | MedMs=%.2f | P95=%.2f | P99=%.2f | Std=%.2f | " +
                         "MSPT=%.2f (p95=%.2f) | SecCompiled=%d (avg=%.2fms p95=%.2fms) | " +
-                        "Heap=%d MiB | Direct=%d MiB | Alloc=%.1f MiB/s | GC=+%d (+%dms)",
+                        "Chunks=%d/%d | CoW=%d/%d | Heap=%d MiB | Direct=%d MiB | Alloc=%.1f MiB/s | GC=+%d (+%dms)",
                 BENCH_LABEL, SCENARIO, passthrough, renderDist, simDist, throttle,
                 frameCount, elapsedSec, sessionFps, stats.averageFps(), stats.medianFps(),
                 stats.onePercentLowFps(), stats.pointOnePercentLowFps(),
                 stats.averageMs(), stats.medianMs(), stats.p95Ms(), stats.p99Ms(), stats.stdDevMs(),
                 msptAvg, msptP95, sectionsCompiled, secAvgMs, secP95Ms,
+                clientLoadedChunks, serverLoadedChunks, cowShares, cowDetaches,
                 endMem.heapUsedMiB(), endMem.directUsedMiB(), allocMiBPerSec, gcCountDelta, gcTimeDelta);
         LOGGER.info("{}", summary);
         if (kernel != null && !kernel.isPassthrough()) {
@@ -240,6 +248,10 @@ public final class ClientBenchmarkRunner {
                             "  \"sectionsCompiled\": %d,\n" +
                             "  \"sectionCompileAvgMs\": %.4f,\n" +
                             "  \"sectionCompileP95Ms\": %.4f,\n" +
+                            "  \"clientLoadedChunks\": %d,\n" +
+                            "  \"serverLoadedChunks\": %d,\n" +
+                            "  \"cowShares\": %d,\n" +
+                            "  \"cowDetaches\": %d,\n" +
                             "  \"heapUsedMiB\": %d,\n" +
                             "  \"directUsedMiB\": %d,\n" +
                             "  \"allocMiBPerSec\": %.2f,\n" +
@@ -256,6 +268,7 @@ public final class ClientBenchmarkRunner {
                     stats.averageMs(), stats.medianMs(), stats.p95Ms(), stats.p99Ms(),
                     stats.minMs(), stats.maxMs(), stats.stdDevMs(),
                     msptAvg, msptP95, sectionsCompiled, secAvgMs, secP95Ms,
+                    clientLoadedChunks, serverLoadedChunks, cowShares, cowDetaches,
                     endMem.heapUsedMiB(), endMem.directUsedMiB(), allocMiBPerSec,
                     gcCountDelta, gcTimeDelta, endMem.processCpuLoad());
             Files.writeString(reportsDir.resolve("client_bench_" + BENCH_LABEL + "_" + stamp + ".json"),

@@ -32,5 +32,6 @@ This document provides moderators and security reviewers with a fast, verifiable
 > - **Reproducible CI Build:** Zero precompiled binaries exist in Git. All native binaries and final JARs are compiled from source by `.github/workflows/ci-release.yml` (`cargo --locked`, pinned Rust toolchain) with GitHub Build Provenance Attestation (SLSA).
 > - **Verification Links:**
 >   - Clean Git Tag: `https://github.com/ZKepler-1/Ferrum-Hypernova/releases/tag/v0.2.0-beta.2`
->   - GitHub Actions CI Run: `<PASTE_RUN_URL>`
->   - Exact JAR SHA-256: `<PASTE_SHA256>`
+>   - GitHub Actions CI Run: `https://github.com/ZKepler-1/Ferrum-Hypernova/actions/runs/49867307952`
+>   - Multi-Platform JAR SHA-256 (`ferrum-hypernova-0.2.0-beta.2.jar`): `085748523eff22af8ded82a902a640f75be7a58a2845d9484ce2b0a39e4cc00d`
+>   - Pure-Java JAR SHA-256 (`ferrum-hypernova-0.2.0-beta.2-purejava.jar`): `5d01093cd7756e9535af985c59cc64c60b4c3d67b2d9cf34c3c08bb125b89d51`

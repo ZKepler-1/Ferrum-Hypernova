@@ -9,8 +9,11 @@ accessible class net/minecraft/world/level/biome/Climate$DistanceMetric
 accessible class net/minecraft/world/level/biome/Climate$RTree
 accessible class net/minecraft/world/level/biome/Climate$RTree$Node
 accessible method net/minecraft/world/level/biome/Climate$RTree$Node search ([JLnet/minecraft/world/level/biome/Climate$RTree$Leaf;Lnet/minecraft/world/level/biome/Climate$DistanceMetric;)Lnet/minecraft/world/level/biome/Climate$RTree$Leaf;
+accessible method net/minecraft/world/level/biome/Climate$RTree$Node distance ([J)J
 accessible class net/minecraft/world/level/biome/Climate$RTree$Leaf
 accessible field net/minecraft/world/level/biome/Climate$RTree$Leaf value Ljava/lang/Object;
+accessible method net/minecraft/world/level/biome/MultiNoiseBiomeSource parameters ()Lnet/minecraft/world/level/biome/Climate$ParameterList;
+accessible field net/minecraft/world/level/biome/Climate$ParameterList index Lnet/minecraft/world/level/biome/Climate$RTree;
 accessible field net/minecraft/world/level/levelgen/densityfunction/DensityBuffer values [F
 accessible field net/minecraft/world/level/levelgen/synth/GradientNoise perms [B
 accessible field net/minecraft/world/level/levelgen/synth/GradientNoise offsetX D
@@ -34,3 +37,5 @@ accessible class net/minecraft/world/level/chunk/PalettedContainer$Data
 accessible field net/minecraft/world/level/chunk/SingleValuePalette value Ljava/lang/Object;
 accessible field net/minecraft/world/level/lighting/SkyLightSectionStorage$SkyDataLayerStorageMap currentLowestY I
 accessible field net/minecraft/world/level/lighting/SkyLightSectionStorage$SkyDataLayerStorageMap topSections Lit/unimi/dsi/fastutil/longs/Long2IntOpenHashMap;
+accessible method net/minecraft/world/level/block/state/BlockBehaviour getRenderShape (Lnet/minecraft/world/level/block/state/BlockState;)Lnet/minecraft/world/level/block/RenderShape;
+accessible method net/minecraft/world/level/block/state/BlockBehaviour skipRendering (Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/core/Direction;)Z

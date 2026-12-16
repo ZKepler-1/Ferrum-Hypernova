@@ -1,5 +1,6 @@
 package dev.ferrum.light;
 
+import dev.ferrum.memory.FerrumMemoryStats;
 import it.unimi.dsi.fastutil.HashCommon;
 import it.unimi.dsi.fastutil.longs.Long2IntMap;
 import it.unimi.dsi.fastutil.longs.Long2IntMaps;
@@ -225,7 +226,10 @@ public final class ColumnShardedLightTable {
                 rebuilt++;
             }
         }
-        this.publishedShardRebuilds += rebuilt;
+        if (rebuilt > 0) {
+            this.publishedShardRebuilds += rebuilt;
+            FerrumMemoryStats.recordLightShardsPublished(rebuilt);
+        }
         return rebuilt;
     }
 

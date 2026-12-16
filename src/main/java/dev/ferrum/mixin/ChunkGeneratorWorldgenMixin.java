@@ -1,8 +1,11 @@
 package dev.ferrum.mixin;
 
+import dev.ferrum.worldgen.FerrumPrimitiveRTree;
 import dev.ferrum.worldgen.FerrumSamplerContextAccess;
+import net.minecraft.core.Holder;
 import net.minecraft.core.QuartPos;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeResolver;
 import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.biome.Climate;
@@ -74,17 +77,35 @@ public abstract class ChunkGeneratorWorldgenMixin {
                     climate.erosion().sampleVolume(erosion, volume);
                     climate.depth().sampleVolume(depth, volume);
                     climate.weirdness().sampleVolume(weirdness, volume);
-                    BiomeResolver resolver = (qx, qy, qz) -> {
-                        int idx = volume.indexUnchecked(qx - minQx, qy - minQy, qz - minQz);
-                        return multiNoise.getNoiseBiome(Climate.target(
-                            temperature.get(idx),
-                            humidity.get(idx),
-                            continentalness.get(idx),
-                            erosion.get(idx),
-                            depth.get(idx),
-                            weirdness.get(idx)
-                        ));
-                    };
+                    Climate.RTree<Holder<Biome>> rtree = multiNoise.parameters().index;
+                    BiomeResolver resolver;
+                    if (((Object) rtree) instanceof FerrumPrimitiveRTree<?> rawPrim) {
+                        @SuppressWarnings("unchecked")
+                        FerrumPrimitiveRTree<Holder<Biome>> primTree = (FerrumPrimitiveRTree<Holder<Biome>>) rawPrim;
+                        resolver = (qx, qy, qz) -> {
+                            int idx = volume.indexUnchecked(qx - minQx, qy - minQy, qz - minQz);
+                            return primTree.ferrum$searchPrimitive(
+                                Climate.quantizeCoord(temperature.get(idx)),
+                                Climate.quantizeCoord(humidity.get(idx)),
+                                Climate.quantizeCoord(continentalness.get(idx)),
+                                Climate.quantizeCoord(erosion.get(idx)),
+                                Climate.quantizeCoord(depth.get(idx)),
+                                Climate.quantizeCoord(weirdness.get(idx))
+                            );
+                        };
+                    } else {
+                        resolver = (qx, qy, qz) -> {
+                            int idx = volume.indexUnchecked(qx - minQx, qy - minQy, qz - minQz);
+                            return multiNoise.getNoiseBiome(Climate.target(
+                                temperature.get(idx),
+                                humidity.get(idx),
+                                continentalness.get(idx),
+                                erosion.get(idx),
+                                depth.get(idx),
+                                weirdness.get(idx)
+                            ));
+                        };
+                    }
                     chunk.fillBiomesFromNoise(this.decorateBiomeResolver(blender, chunk, resolver));
                 }
             } else {

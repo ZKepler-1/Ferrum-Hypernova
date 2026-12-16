@@ -17,7 +17,6 @@ import org.spongepowered.asm.mixin.Unique;
 
 import java.util.BitSet;
 import java.util.List;
-import java.util.function.Function;
 
 /**
  * Eliminates inner-loop allocations in {@link OreFeature#doPlace} (~2.1% of steady-state flight
@@ -36,6 +35,7 @@ public abstract class OreFeatureWorldgenMixin extends AbstractOreFeature {
     private static final class OreScratch {
         final BitSet visited = new BitSet(1024);
         final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        final BlockPos.MutableBlockPos neighborPos = new BlockPos.MutableBlockPos();
         double[] spheres = new double[128];
 
         BitSet acquireBits(int bitCount) {
@@ -125,8 +125,9 @@ public abstract class OreFeatureWorldgenMixin extends AbstractOreFeature {
 
         List<BlockReplacement> targets = this.targetStates;
         int targetCount = targets.size();
+        float discardChance = this.discardChanceOnAirExposure;
+        BlockPos.MutableBlockPos neighborPos = scratch.neighborPos;
         try (BulkSectionAccess access = new BulkSectionAccess(level)) {
-            Function<BlockPos, BlockState> blockGetter = access::getBlockState;
             for (int i = 0; i < count; i++) {
                 int base = i * 4;
                 double radius = data[base + 3];
@@ -181,7 +182,7 @@ public abstract class OreFeatureWorldgenMixin extends AbstractOreFeature {
                             BlockState current = section.getBlockState(lx, ly, lz);
                             for (int t = 0; t < targetCount; t++) {
                                 BlockReplacement replacement = targets.get(t);
-                                if (this.canPlaceOre(current, blockGetter, random, replacement, pos)) {
+                                if (ferrum$canPlaceOreFast(current, section, access, random, replacement, discardChance, pos, neighborPos, x, y, z, lx, ly, lz)) {
                                     section.setBlockState(lx, ly, lz, replacement.state(), false);
                                     placed++;
                                     break;
@@ -193,5 +194,47 @@ public abstract class OreFeatureWorldgenMixin extends AbstractOreFeature {
             }
         }
         return placed > 0;
+    }
+
+    @Unique
+    private static boolean ferrum$canPlaceOreFast(
+            BlockState current,
+            LevelChunkSection section,
+            BulkSectionAccess access,
+            RandomSource random,
+            BlockReplacement replacement,
+            float discardChance,
+            BlockPos.MutableBlockPos pos,
+            BlockPos.MutableBlockPos neighborPos,
+            int x, int y, int z,
+            int lx, int ly, int lz
+    ) {
+        if (!replacement.target().test(current, pos, random)) {
+            return false;
+        }
+        // Exact vanilla AbstractOreFeature#shouldSkipAirCheck RNG parity:
+        if (discardChance <= 0.0f) {
+            return true;
+        }
+        if (discardChance < 1.0f && random.nextFloat() >= discardChance) {
+            return true;
+        }
+        // Fast path: interior blocks (1..14 on all 3 axes) check all 6 neighbors in the same section
+        // without BulkSectionAccess lookups, Function<BlockPos, BlockState> virtual calls, or MutableBlockPos allocs.
+        if (lx > 0 && lx < 15 && ly > 0 && ly < 15 && lz > 0 && lz < 15) {
+            return !section.getBlockState(lx, ly - 1, lz).isAir()
+                    && !section.getBlockState(lx, ly + 1, lz).isAir()
+                    && !section.getBlockState(lx, ly, lz - 1).isAir()
+                    && !section.getBlockState(lx, ly, lz + 1).isAir()
+                    && !section.getBlockState(lx - 1, ly, lz).isAir()
+                    && !section.getBlockState(lx + 1, ly, lz).isAir();
+        }
+        // Section-boundary fallback: zero allocation using scratch neighborPos
+        if (access.getBlockState(neighborPos.set(x, y - 1, z)).isAir()) return false;
+        if (access.getBlockState(neighborPos.set(x, y + 1, z)).isAir()) return false;
+        if (access.getBlockState(neighborPos.set(x, y, z - 1)).isAir()) return false;
+        if (access.getBlockState(neighborPos.set(x, y, z + 1)).isAir()) return false;
+        if (access.getBlockState(neighborPos.set(x - 1, y, z)).isAir()) return false;
+        return !access.getBlockState(neighborPos.set(x + 1, y, z)).isAir();
     }
 }
