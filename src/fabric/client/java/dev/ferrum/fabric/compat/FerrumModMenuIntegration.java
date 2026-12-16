@@ -1,15 +1,15 @@
-package dev.ferrum.client.compat;
+package dev.ferrum.fabric.compat;
 
 import com.terraformersmc.modmenu.api.ConfigScreenFactory;
 import com.terraformersmc.modmenu.api.ModMenuApi;
-import dev.ferrum.client.gui.FerrumConfigScreen;
+import dev.ferrum.client.FerrumClientRuntime;
 
 /**
- * Strictly optional Mod Menu entrypoint. Only loaded by Fabric Loader when Mod Menu is installed.
+ * Optional Mod Menu integration entrypoint (never class-loaded unless Mod Menu is installed).
  */
 public final class FerrumModMenuIntegration implements ModMenuApi {
     @Override
     public ConfigScreenFactory<?> getModConfigScreenFactory() {
-        return FerrumConfigScreen::new;
+        return FerrumClientRuntime::createConfigScreen;
     }
 }

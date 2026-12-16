@@ -1,14 +1,10 @@
 accessWidener v2 official
 accessible class net/minecraft/client/renderer/LevelRenderer$ChunkDrawGroup
 accessible method net/minecraft/client/renderer/LevelRenderer$ChunkDrawGroup <init> (Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;Lcom/mojang/renderpearl/api/pipeline/IndexType;Ljava/util/List;)V
-accessible field net/minecraft/client/renderer/LevelRenderer$ChunkDrawGroup draws Ljava/util/List;
 accessible class net/minecraft/client/renderer/chunk/SectionRenderDispatcher$SectionUberBuffers
-accessible field net/minecraft/client/renderer/chunk/SectionRenderDispatcher$SectionUberBuffers vertexBuffer Lcom/mojang/blaze3d/vertex/UberGpuBuffer;
-accessible field net/minecraft/client/renderer/chunk/SectionRenderDispatcher$SectionUberBuffers indexBuffer Lcom/mojang/blaze3d/vertex/UberGpuBuffer;
 accessible class net/minecraft/world/level/biome/Climate$DistanceMetric
 accessible class net/minecraft/world/level/biome/Climate$RTree
 accessible class net/minecraft/world/level/biome/Climate$RTree$Node
-accessible method net/minecraft/world/level/biome/Climate$RTree$Node search ([JLnet/minecraft/world/level/biome/Climate$RTree$Leaf;Lnet/minecraft/world/level/biome/Climate$DistanceMetric;)Lnet/minecraft/world/level/biome/Climate$RTree$Leaf;
 accessible method net/minecraft/world/level/biome/Climate$RTree$Node distance ([J)J
 accessible class net/minecraft/world/level/biome/Climate$RTree$Leaf
 accessible field net/minecraft/world/level/biome/Climate$RTree$Leaf value Ljava/lang/Object;
@@ -35,7 +31,6 @@ accessible field net/minecraft/world/level/levelgen/material/MaterialRuleContext
 accessible field net/minecraft/world/level/levelgen/material/MaterialRuleContext lastUpdateXZ J
 accessible class net/minecraft/world/level/chunk/PalettedContainer$Data
 accessible field net/minecraft/world/level/chunk/SingleValuePalette value Ljava/lang/Object;
+accessible class net/minecraft/world/level/lighting/SkyLightSectionStorage$SkyDataLayerStorageMap
 accessible field net/minecraft/world/level/lighting/SkyLightSectionStorage$SkyDataLayerStorageMap currentLowestY I
 accessible field net/minecraft/world/level/lighting/SkyLightSectionStorage$SkyDataLayerStorageMap topSections Lit/unimi/dsi/fastutil/longs/Long2IntOpenHashMap;
-accessible method net/minecraft/world/level/block/state/BlockBehaviour getRenderShape (Lnet/minecraft/world/level/block/state/BlockState;)Lnet/minecraft/world/level/block/RenderShape;
-accessible method net/minecraft/world/level/block/state/BlockBehaviour skipRendering (Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/core/Direction;)Z

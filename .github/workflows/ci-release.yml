@@ -223,19 +223,27 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Run Gradle clean test, access widener check, and build
+      - name: Run Gradle clean test, access widener check, and dual-loader build (Fabric + NeoForge)
         run: |
           chmod +x gradlew
-          ./gradlew clean test validateAccessWidener build --no-daemon --warning-mode all
+          ./gradlew clean :test :validateAccessWidener :build :neoforge:build --no-daemon --warning-mode all
 
-      - name: Probe built JARs (Linux FFM load, denied native fallback, and pure-Java JAR)
+      - name: Probe built Fabric & NeoForge JARs (Linux FFM load, denied native fallback, and pure-Java JARs)
         run: |
-          MAIN_JAR=$(ls build/libs/ferrum-hypernova-*.jar | grep -v -E '(-sources|-purejava)\.jar$' | head -n 1)
-          PURE_JAR=$(ls build/libs/ferrum-hypernova-*-purejava.jar | head -n 1)
-          echo "Probing MAIN_JAR=$MAIN_JAR"
-          echo "Probing PURE_JAR=$PURE_JAR"
-          if unzip -l "$PURE_JAR" | grep -q 'natives/'; then
-            echo "ERROR: purejava JAR must not contain natives/"
+          FABRIC_JAR=$(ls build/libs/ferrum-hypernova-*-fabric.jar | head -n 1)
+          FABRIC_PURE=$(ls build/libs/ferrum-hypernova-*-fabric-purejava.jar | head -n 1)
+          NEOFORGE_JAR=$(ls neoforge/build/libs/ferrum-hypernova-*-neoforge.jar | head -n 1)
+          NEOFORGE_PURE=$(ls neoforge/build/libs/ferrum-hypernova-*-neoforge-purejava.jar | head -n 1)
+          echo "FABRIC_JAR=$FABRIC_JAR"
+          echo "NEOFORGE_JAR=$NEOFORGE_JAR"
+          for PJ in "$FABRIC_PURE" "$NEOFORGE_PURE"; do
+            if unzip -l "$PJ" | grep -q 'natives/'; then
+              echo "ERROR: purejava JAR must not contain natives/: $PJ"
+              exit 1
+            fi
+          done
+          if unzip -l "$NEOFORGE_JAR" | grep -q 'fabric.mod.json'; then
+            echo "ERROR: NeoForge JAR must not contain fabric.mod.json"
             exit 1
           fi
           mkdir -p /tmp/ferrum-probe
@@ -259,16 +267,19 @@ jobs:
           }
           EOF
           SLF4J=$(find "$HOME/.gradle/caches" -name 'slf4j-api-*.jar' | head -n 1)
-          javac -cp "$MAIN_JAR:$SLF4J" /tmp/ferrum-probe/Probe.java
-          java --enable-native-access=ALL-UNNAMED -cp "/tmp/ferrum-probe:$MAIN_JAR:$SLF4J" Probe true
-          java --illegal-native-access=deny -cp "/tmp/ferrum-probe:$MAIN_JAR:$SLF4J" Probe false
-          java --enable-native-access=ALL-UNNAMED -cp "/tmp/ferrum-probe:$PURE_JAR:$SLF4J" Probe false
+          javac -cp "$FABRIC_JAR:$SLF4J" /tmp/ferrum-probe/Probe.java
+          java --enable-native-access=ALL-UNNAMED -cp "/tmp/ferrum-probe:$FABRIC_JAR:$SLF4J" Probe true
+          java --illegal-native-access=deny -cp "/tmp/ferrum-probe:$FABRIC_JAR:$SLF4J" Probe false
+          java --enable-native-access=ALL-UNNAMED -cp "/tmp/ferrum-probe:$FABRIC_PURE:$SLF4J" Probe false
+          java --enable-native-access=ALL-UNNAMED -cp "/tmp/ferrum-probe:$NEOFORGE_JAR:$SLF4J" Probe true
+          java --enable-native-access=ALL-UNNAMED -cp "/tmp/ferrum-probe:$NEOFORGE_PURE:$SLF4J" Probe false
           rm -rf /tmp/ferrum-probe
 
       - name: Stage release artifacts and SHA-256 manifest
         run: |
           mkdir -p dist-ci
           cp build/libs/ferrum-hypernova-*.jar dist-ci/
+          cp neoforge/build/libs/ferrum-hypernova-*.jar dist-ci/
           cp README.md LICENSE CONFIG.md MODRINTH_REVIEW_NOTES.md dist-ci/
           (cd dist-ci && sha256sum * > SHA256SUMS.txt)
           cat dist-ci/SHA256SUMS.txt

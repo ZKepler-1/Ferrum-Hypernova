@@ -43,7 +43,7 @@ public abstract class BlockStateRenderCacheMemoryMixin {
     private void ferrum$cacheRenderFlags(CallbackInfo ci) {
         Block block = this.getBlock();
         byte flags = 0;
-        RenderShape shape = block.getRenderShape(this.asState());
+        RenderShape shape = ((BlockBehaviourMemoryInvoker) block).ferrum$invokeGetRenderShape(this.asState());
         if (shape == RenderShape.MODEL) {
             flags |= FLAG_SHAPE_CACHED | FLAG_SHAPE_MODEL;
         } else if (shape == RenderShape.INVISIBLE) {
@@ -65,7 +65,7 @@ public abstract class BlockStateRenderCacheMemoryMixin {
         if ((f & FLAG_SHAPE_CACHED) != 0) {
             return (f & FLAG_SHAPE_MODEL) != 0 ? RenderShape.MODEL : RenderShape.INVISIBLE;
         }
-        return this.getBlock().getRenderShape(this.asState());
+        return ((BlockBehaviourMemoryInvoker) this.getBlock()).ferrum$invokeGetRenderShape(this.asState());
     }
 
     /**
@@ -77,6 +77,6 @@ public abstract class BlockStateRenderCacheMemoryMixin {
         if ((this.ferrum$renderFlags & FLAG_DEFAULT_SKIP_FALSE) != 0) {
             return false;
         }
-        return this.getBlock().skipRendering(this.asState(), adjacent, direction);
+        return ((BlockBehaviourMemoryInvoker) this.getBlock()).ferrum$invokeSkipRendering(this.asState(), adjacent, direction);
     }
 }

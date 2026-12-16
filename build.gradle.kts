@@ -3,7 +3,9 @@ plugins {
     id("maven-publish")
 }
 
-version = providers.gradleProperty("mod_version").get()
+val modVersion = providers.gradleProperty("mod_version").get()
+val mcVersion = providers.gradleProperty("minecraft_version").get()
+version = "$modVersion+mc$mcVersion-fabric"
 group = providers.gradleProperty("maven_group").get()
 
 base {
@@ -30,6 +32,20 @@ loom {
             sourceSet(sourceSets.getByName("client"))
         }
     }
+}
+
+sourceSets {
+    named("main") {
+        java.srcDir("src/fabric/main/java")
+        resources.srcDir("src/fabric/main/resources")
+    }
+    named("client") {
+        java.srcDir("src/fabric/client/java")
+        resources.srcDir("src/fabric/client/resources")
+    }
+}
+
+loom {
 
     runs {
         named("client") {
@@ -70,10 +86,10 @@ dependencies {
 }
 
 tasks.processResources {
-    val modVersion = project.version.toString()
-    inputs.property("version", modVersion)
+    val modVer = providers.gradleProperty("mod_version").get()
+    inputs.property("version", modVer)
     filesMatching("fabric.mod.json") {
-        expand("version" to modVersion)
+        expand("version" to modVer)
     }
 }
 

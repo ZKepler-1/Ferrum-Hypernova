@@ -1,6 +1,6 @@
 package dev.ferrum.client.gui;
 
-import dev.ferrum.FerrumMod;
+import dev.ferrum.core.FerrumCommonRuntime;
 import dev.ferrum.compatibility.CompatibilityLedger;
 import dev.ferrum.config.ClientNativePolicy;
 import dev.ferrum.config.FerrumConfig;
@@ -61,7 +61,7 @@ public final class FerrumConfigScreen extends Screen {
     public FerrumConfigScreen(Screen parent) {
         super(Component.translatable("ferrum.config.title"));
         this.parent = parent;
-        this.kernel = FerrumMod.ensureKernel();
+        this.kernel = FerrumCommonRuntime.ensureKernel();
         this.sessionConfig = this.kernel.config().copy();
         this.draft = loadDraftFromDisk(this.kernel, this.sessionConfig);
     }

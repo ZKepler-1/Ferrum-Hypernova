@@ -554,14 +554,14 @@ public abstract class LevelRendererChunkRenderMixin {
             if (!list.isEmpty()) {
                 LevelRenderer.ChunkDrawGroup tail = list.getLast();
                 if (ferrum$groupMatches(tail, vb, ib, indexType)) {
-                    return tail.draws;
+                    return tail.draws();
                 }
             }
         } else {
             for (int i = 0, n = list.size(); i < n; i++) {
                 LevelRenderer.ChunkDrawGroup existing = list.get(i);
                 if (ferrum$groupMatches(existing, vb, ib, indexType)) {
-                    return existing.draws;
+                    return existing.draws();
                 }
             }
         }
@@ -573,7 +573,7 @@ public abstract class LevelRendererChunkRenderMixin {
                 ferrum$borrowDrawList(initCap)
         );
         list.add(created);
-        return created.draws;
+        return created.draws();
     }
 
     @Unique

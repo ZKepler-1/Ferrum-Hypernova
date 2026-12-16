@@ -44,7 +44,7 @@ public abstract class SectionRenderDispatcherChunkRenderMixin implements FerrumD
 
     @Override
     public GpuBuffer ferrum$fillVertexSlice(SectionMesh mesh, FerrumMeshSliceCache cache, int layerOrdinal, int epoch, int vertexSize, int vertexShift) {
-        UberGpuBuffer<SectionMesh> vUber = this.ferrum$buffersByLayer[layerOrdinal].vertexBuffer;
+        UberGpuBuffer<SectionMesh> vUber = this.ferrum$buffersByLayer[layerOrdinal].vertexBuffer();
         TlsfAllocator.Allocation vAlloc = vUber.getAllocation(mesh);
         if (vAlloc == null) {
             return null;
@@ -61,7 +61,7 @@ public abstract class SectionRenderDispatcherChunkRenderMixin implements FerrumD
 
     @Override
     public boolean ferrum$fillIndexSlice(SectionMesh mesh, int layerOrdinal, int epoch, FerrumMeshSliceCache.CustomIndexSlice slot) {
-        UberGpuBuffer<SectionMesh> iUber = this.ferrum$buffersByLayer[layerOrdinal].indexBuffer;
+        UberGpuBuffer<SectionMesh> iUber = this.ferrum$buffersByLayer[layerOrdinal].indexBuffer();
         TlsfAllocator.Allocation iAlloc = iUber.getAllocation(mesh);
         if (iAlloc == null) {
             return false;
@@ -83,7 +83,7 @@ public abstract class SectionRenderDispatcherChunkRenderMixin implements FerrumD
     @Override
     public boolean ferrum$resolveSlice(SectionMesh mesh, int layerOrdinal, boolean needCustomIndex, ScratchSlice out) {
         SectionRenderDispatcher.SectionUberBuffers layerBufs = this.ferrum$buffersByLayer[layerOrdinal];
-        UberGpuBuffer<SectionMesh> vUber = layerBufs.vertexBuffer;
+        UberGpuBuffer<SectionMesh> vUber = layerBufs.vertexBuffer();
         TlsfAllocator.Allocation vAlloc = vUber.getAllocation(mesh);
         if (vAlloc == null) {
             return false;
@@ -99,7 +99,7 @@ public abstract class SectionRenderDispatcherChunkRenderMixin implements FerrumD
             out.indexOffset = 0L;
             return true;
         }
-        UberGpuBuffer<SectionMesh> iUber = layerBufs.indexBuffer;
+        UberGpuBuffer<SectionMesh> iUber = layerBufs.indexBuffer();
         TlsfAllocator.Allocation iAlloc = iUber.getAllocation(mesh);
         if (iAlloc == null) {
             return false;

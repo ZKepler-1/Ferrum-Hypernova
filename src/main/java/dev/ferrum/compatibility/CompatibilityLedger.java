@@ -22,8 +22,8 @@ public final class CompatibilityLedger {
     public record Entry(Capability capability, Decision decision, String owner, String reason) {}
 
     private static final String[] TRACKED_MODS = {
-            "sodium", "lithium", "ferritecore", "iris",
-            "immediatelyfast", "entityculling", "c2me", "scalablelux", "starlight"
+            "sodium", "embeddium", "lithium", "ferritecore", "iris",
+            "immediatelyfast", "entityculling", "c2me", "scalablelux", "starlight", "moonrise"
     };
 
     private final Map<String, String> detectedMods = new LinkedHashMap<>();
@@ -47,12 +47,12 @@ public final class CompatibilityLedger {
     }
 
     private void resolveDefaults() {
-        assign(Capability.CHUNK_RENDER, "sodium", "external chunk renderer");
+        assignFirst(Capability.CHUNK_RENDER, new String[]{"sodium", "embeddium"}, "external chunk renderer");
         assign(Capability.SHAPES_QUERY, "lithium", "specialized VoxelShape math");
         assignDisjoint(Capability.BIOME_QUERY, "lithium",
                 "strict delegation enabled",
                 "disjoint from lithium on MC 26.3 (BiomeManager/Climate$RTree untouched)");
-        assignFirst(Capability.CHUNK_LIGHT, new String[]{"scalablelux", "starlight"}, "external light engine");
+        assignFirst(Capability.CHUNK_LIGHT, new String[]{"scalablelux", "starlight", "moonrise"}, "external light engine");
         assign(Capability.ENTITY_SIMULATION, "lithium", "server entity tick/AI optimizations");
         assign(Capability.FLUID_SIMULATION, "lithium", "fluid tick/flow optimizations");
         assignDisjoint(Capability.MEMORY_DEDUP, "ferritecore",

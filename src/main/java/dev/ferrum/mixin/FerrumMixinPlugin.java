@@ -1,7 +1,7 @@
 package dev.ferrum.mixin;
 
 import dev.ferrum.config.FerrumConfig;
-import net.fabricmc.loader.api.FabricLoader;
+import dev.ferrum.platform.FerrumPlatform;
 import org.objectweb.asm.tree.ClassNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,13 +26,15 @@ public final class FerrumMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public void onLoad(String mixinPackage) {
-        FabricLoader loader = FabricLoader.getInstance();
+        FerrumPlatform.Adapter platform = FerrumPlatform.get();
         passthrough = FerrumConfig.isPassthroughMode();
-        lithiumLoaded = loader.isModLoaded("lithium");
-        ferriteLoaded = loader.isModLoaded("ferritecore");
-        externalLightLoaded = loader.isModLoaded("scalablelux") || loader.isModLoaded("starlight");
+        lithiumLoaded = platform.isModLoaded("lithium");
+        ferriteLoaded = platform.isModLoaded("ferritecore");
+        externalLightLoaded = platform.isModLoaded("scalablelux")
+                || platform.isModLoaded("starlight")
+                || platform.isModLoaded("moonrise");
         try {
-            config = FerrumConfig.loadOrCreate(loader.getConfigDir().resolve("ferrum-hypernova.properties"));
+            config = FerrumConfig.loadOrCreate(platform.configDir().resolve("ferrum-hypernova.properties"));
         } catch (Exception e) {
             config = FerrumConfig.defaults();
             config.applySystemOverrides();

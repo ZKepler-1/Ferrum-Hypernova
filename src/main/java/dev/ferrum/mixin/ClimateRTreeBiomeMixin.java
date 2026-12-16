@@ -45,7 +45,9 @@ public abstract class ClimateRTreeBiomeMixin<T> implements FerrumPrimitiveRTree<
         target[4] = point.depth();
         target[5] = point.weirdness();
         target[6] = 0L;
-        Climate.RTree.Leaf<T> leaf = this.root.search(target, this.lastResult.get(), metric);
+        @SuppressWarnings("unchecked")
+        Climate.RTree.Leaf<T> leaf = ((ClimateRTreeNodeBiomeInvoker<T>) (Object) this.root)
+                .ferrum$invokeSearch(target, this.lastResult.get(), metric);
         this.lastResult.set(leaf);
         return leaf.value;
     }
@@ -61,7 +63,8 @@ public abstract class ClimateRTreeBiomeMixin<T> implements FerrumPrimitiveRTree<
         target[4] = depth;
         target[5] = weirdness;
         target[6] = 0L;
-        Climate.RTree.Leaf<T> leaf = this.root.search(target, this.lastResult.get(), (Climate.DistanceMetric<T>) FERRUM_DEFAULT_METRIC);
+        Climate.RTree.Leaf<T> leaf = ((ClimateRTreeNodeBiomeInvoker<T>) (Object) this.root)
+                .ferrum$invokeSearch(target, this.lastResult.get(), (Climate.DistanceMetric<T>) FERRUM_DEFAULT_METRIC);
         this.lastResult.set(leaf);
         return leaf.value;
     }

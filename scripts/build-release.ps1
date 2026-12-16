@@ -7,11 +7,11 @@ Write-Host "=== [1/4] Building & testing Rust native library (ferrum_bridge.dll)
 & (Join-Path $PSScriptRoot "build-native.ps1")
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Write-Host "=== [2/4] Building & testing Fabric mod JAR (Java 25) ==="
+Write-Host "=== [2/4] Building & testing Fabric + NeoForge mod JARs (Java 25) ==="
 $env:JAVA_HOME = 'C:\Program Files\Eclipse Adoptium\jdk-25.0.5.10002-hotspot'
 Push-Location $root
 try {
-    & .\gradlew.bat clean test validateAccessWidener build --no-daemon --no-configuration-cache
+    & .\gradlew.bat clean :test :validateAccessWidener :build :neoforge:build --no-daemon --no-configuration-cache
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 } finally {
     Pop-Location
@@ -21,8 +21,8 @@ Write-Host "=== [3/4] Staging release directory $stage ==="
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force -Path "$stage\natives\windows-x86_64", "$stage\config", "$stage\docs", "$stage\reports" | Out-Null
 
-Copy-Item -Force "$root\build\libs\ferrum-hypernova-$version.jar" "$stage\"
-Copy-Item -Force "$root\build\libs\ferrum-hypernova-$version-sources.jar" "$stage\"
+Copy-Item -Force "$root\build\libs\ferrum-hypernova-*.jar" "$stage\"
+Copy-Item -Force "$root\neoforge\build\libs\ferrum-hypernova-*.jar" "$stage\"
 Copy-Item -Force "$root\src\main\resources\natives\windows-x86_64\ferrum_bridge.dll" "$stage\natives\windows-x86_64\"
 
 @'

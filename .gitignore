@@ -1,5 +1,8 @@
 .gradle/
 build/
+neoforge/build/
+neoforge/run-client/
+neoforge/run-server/
 run/
 logs/
 native/target/

@@ -18,13 +18,13 @@
   "accessWidener": "ferrum.accesswidener",
   "entrypoints": {
     "main": [
-      "dev.ferrum.FerrumMod"
+      "dev.ferrum.fabric.FerrumFabricMod"
     ],
     "client": [
-      "dev.ferrum.client.FerrumClientMod"
+      "dev.ferrum.fabric.FerrumFabricClientMod"
     ],
     "modmenu": [
-      "dev.ferrum.client.compat.FerrumModMenuIntegration"
+      "dev.ferrum.fabric.compat.FerrumModMenuIntegration"
     ]
   },
   "mixins": [

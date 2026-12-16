@@ -1,0 +1,41 @@
+modLoader = "javafml"
+loaderVersion = "[1,)"
+license = "MIT"
+issueTrackerURL = "https://github.com/ZKepler-1/Ferrum-Hypernova/issues"
+
+[[mods]]
+modId = "ferrum"
+version = "${version}"
+displayName = "Ferrum Hypernova"
+displayURL = "https://modrinth.com/project/ferrum-hypernova"
+logoFile = "assets/ferrum/icon.png"
+authors = "Voidetas"
+description = '''
+High-efficiency Minecraft Java optimization engine: Process less. Render more.
+Zero-overhead standalone RenderPearl acceleration, wait-free 256-shard lighting snapshots,
+Copy-on-Write PalettedContainer snapshots, 0-ULP worldgen pools, and optional Rust AVX2 FFM.
+Coexists cleanly with Sodium, Lithium, FerriteCore, Iris, ImmediatelyFast, and EntityCulling.
+'''
+
+[[mixins]]
+config = "ferrum.mixins.json"
+
+[[mixins]]
+config = "ferrum.client.mixins.json"
+
+[[accessTransformers]]
+file = "META-INF/accesstransformer.cfg"
+
+[[dependencies.ferrum]]
+modId = "neoforge"
+type = "required"
+versionRange = "[26.3,)"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.ferrum]]
+modId = "minecraft"
+type = "required"
+versionRange = "[26.3,26.4)"
+ordering = "NONE"
+side = "BOTH"

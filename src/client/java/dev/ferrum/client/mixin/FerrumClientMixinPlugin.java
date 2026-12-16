@@ -1,7 +1,7 @@
 package dev.ferrum.client.mixin;
 
 import dev.ferrum.config.FerrumConfig;
-import net.fabricmc.loader.api.FabricLoader;
+import dev.ferrum.platform.FerrumPlatform;
 import org.objectweb.asm.tree.ClassNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,13 +26,13 @@ public final class FerrumClientMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public void onLoad(String mixinPackage) {
-        FabricLoader loader = FabricLoader.getInstance();
+        FerrumPlatform.Adapter platform = FerrumPlatform.get();
         passthrough = FerrumConfig.isPassthroughMode();
-        sodiumLoaded = loader.isModLoaded("sodium");
-        immediatelyFastLoaded = loader.isModLoaded("immediatelyfast");
-        entityCullingLoaded = loader.isModLoaded("entityculling");
+        sodiumLoaded = platform.isModLoaded("sodium") || platform.isModLoaded("embeddium");
+        immediatelyFastLoaded = platform.isModLoaded("immediatelyfast");
+        entityCullingLoaded = platform.isModLoaded("entityculling");
         try {
-            config = FerrumConfig.loadOrCreate(loader.getConfigDir().resolve("ferrum-hypernova.properties"));
+            config = FerrumConfig.loadOrCreate(platform.configDir().resolve("ferrum-hypernova.properties"));
         } catch (Exception e) {
             config = FerrumConfig.defaults();
             config.applySystemOverrides();
