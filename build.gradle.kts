@@ -103,3 +103,18 @@ tasks.jar {
         rename { "${it}_$archiveBaseName" }
     }
 }
+
+val pureJavaJar = tasks.register<Jar>("pureJavaJar") {
+    group = "build"
+    description = "Builds a pure-Java Fabric mod JAR without bundled native libraries (100% Java fallback)."
+    archiveClassifier.set("purejava")
+    dependsOn(tasks.jar)
+    from(tasks.jar.map { zipTree(it.archiveFile) }) {
+        exclude("natives/**")
+    }
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+}
+
+tasks.named("assemble") {
+    dependsOn(pureJavaJar)
+}

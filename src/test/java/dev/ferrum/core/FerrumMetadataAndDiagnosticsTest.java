@@ -57,6 +57,15 @@ class FerrumMetadataAndDiagnosticsTest {
         assertTriple("Linux", "aarch64", "linux-aarch64", "libferrum_bridge.so");
         assertTriple("Mac OS X", "aarch64", "macos-aarch64", "libferrum_bridge.dylib");
         assertTriple("Mac OS X", "arm64", "macos-aarch64", "libferrum_bridge.dylib");
+        assertTriple("Mac OS X", "x86_64", "macos-x86_64", "libferrum_bridge.dylib");
+
+        HardwareCapabilities unknown = new HardwareCapabilities(
+                HardwareCapabilities.classifyOs("FreeBSD"),
+                HardwareCapabilities.classifyArch("riscv64"),
+                "FreeBSD", "riscv64", 4, 2L * 1024 * 1024 * 1024, true, 25, "OpenJDK"
+        );
+        assertEquals("unknown-unknown", unknown.platformTriple());
+        assertNull(unknown.nativeLibraryFileName("ferrum_bridge"));
     }
 
     private static void assertTriple(String osName, String osArch, String expectedTriple, String expectedLib) {

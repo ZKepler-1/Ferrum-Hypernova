@@ -647,6 +647,7 @@ pub extern "C" fn ferrum_abi_version() -> u32 {
 
 #[no_mangle]
 pub extern "C" fn ferrum_cpu_features() -> u32 {
+    #[allow(unused_mut)]
     let mut mask = 0u32;
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
@@ -664,6 +665,12 @@ pub extern "C" fn ferrum_cpu_features() -> u32 {
         }
         if is_x86_feature_detected!("popcnt") {
             mask |= 1 << 4;
+        }
+    }
+    #[cfg(target_arch = "aarch64")]
+    {
+        if std::arch::is_aarch64_feature_detected!("neon") {
+            mask |= 1 << 5;
         }
     }
     mask

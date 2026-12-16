@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
-$version = "0.2.0-beta.1"
+$version = "0.2.0-beta.2"
 $stage = Join-Path $root "dist\ferrum-hypernova-$version"
 
 Write-Host "=== [1/4] Building & testing Rust native library (ferrum_bridge.dll) ==="

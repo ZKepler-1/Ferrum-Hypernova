@@ -10,10 +10,14 @@ on:
 permissions:
   contents: read
 
+env:
+  RUST_VERSION: "1.100.1"
+
 jobs:
-  build-native:
+  build-native-x64:
     name: Native (${{ matrix.triple }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -22,7 +26,7 @@ jobs:
             target: x86_64-pc-windows-msvc
             triple: windows-x86_64
             artifact: ferrum_bridge.dll
-          - os: ubuntu-latest
+          - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             triple: linux-x86_64
             artifact: libferrum_bridge.so
@@ -30,16 +34,28 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+      - name: Install pinned Rust toolchain (${{ env.RUST_VERSION }})
+        uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: ${{ env.RUST_VERSION }}
           targets: ${{ matrix.target }}
 
-      - name: Run Rust release tests (0-ULP differential & bounds)
-        run: cargo test --release --manifest-path native/Cargo.toml --target ${{ matrix.target }}
+      - name: Verify Rust compiler version
+        run: rustc --version && cargo --version
 
-      - name: Build ferrum_bridge cdylib
-        run: cargo build --release --manifest-path native/Cargo.toml --target ${{ matrix.target }}
+      - name: Run Rust release tests (--locked, 0-ULP differential & bounds)
+        run: cargo test --release --locked --manifest-path native/Cargo.toml --target ${{ matrix.target }}
+
+      - name: Build ferrum_bridge cdylib (--locked)
+        run: cargo build --release --locked --manifest-path native/Cargo.toml --target ${{ matrix.target }}
+
+      - name: Audit Linux ELF GLIBC symbol ceiling
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          BIN="native/target/${{ matrix.target }}/release/${{ matrix.artifact }}"
+          objdump -T "$BIN" | grep -oE 'GLIBC_[0-9]+\.[0-9]+' | sort -Vu | tee glibc-symbols.txt
+          MAX_GLIBC=$(tail -n 1 glibc-symbols.txt || echo "none")
+          echo "Max required GLIBC symbol (${{ matrix.triple }}): $MAX_GLIBC"
 
       - name: Upload ${{ matrix.triple }} native library
         uses: actions/upload-artifact@v4
@@ -48,13 +64,109 @@ jobs:
           path: native/target/${{ matrix.target }}/release/${{ matrix.artifact }}
           if-no-files-found: error
 
-  build-mod:
-    name: Build & Verify Fabric JAR (JDK 25)
-    needs: build-native
-    runs-on: ubuntu-latest
+  build-native-linux-arm64:
+    name: Native (linux-aarch64)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Install aarch64 cross-linker and QEMU user emulator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-arm64-cross qemu-user
+
+      - name: Install pinned Rust toolchain (${{ env.RUST_VERSION }})
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: aarch64-unknown-linux-gnu
+
+      - name: Run Rust release tests under QEMU aarch64 (--locked)
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER: qemu-aarch64 -L /usr/aarch64-linux-gnu
+        run: cargo test --release --locked --manifest-path native/Cargo.toml --target aarch64-unknown-linux-gnu
+
+      - name: Build linux-aarch64 ferrum_bridge cdylib (--locked)
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+        run: cargo build --release --locked --manifest-path native/Cargo.toml --target aarch64-unknown-linux-gnu
+
+      - name: Audit linux-aarch64 ELF GLIBC symbol ceiling
+        run: |
+          BIN="native/target/aarch64-unknown-linux-gnu/release/libferrum_bridge.so"
+          aarch64-linux-gnu-objdump -T "$BIN" | grep -oE 'GLIBC_[0-9]+\.[0-9]+' | sort -Vu | tee glibc-arm64.txt
+          echo "Max required GLIBC symbol (linux-aarch64): $(tail -n 1 glibc-arm64.txt || echo none)"
+
+      - name: Upload linux-aarch64 native library
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-linux-aarch64
+          path: native/target/aarch64-unknown-linux-gnu/release/libferrum_bridge.so
+          if-no-files-found: error
+
+  build-native-macos:
+    name: Native (macos-aarch64 + macos-x86_64)
+    runs-on: macos-15
+    timeout-minutes: 20
+    continue-on-error: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install pinned Rust toolchain (${{ env.RUST_VERSION }})
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Run Rust release tests natively on Apple Silicon (--locked)
+        run: cargo test --release --locked --manifest-path native/Cargo.toml --target aarch64-apple-darwin
+
+      - name: Build macos-aarch64 and macos-x86_64 dylibs (--locked)
+        run: |
+          cargo build --release --locked --manifest-path native/Cargo.toml --target aarch64-apple-darwin
+          cargo build --release --locked --manifest-path native/Cargo.toml --target x86_64-apple-darwin
+          file native/target/aarch64-apple-darwin/release/libferrum_bridge.dylib
+          file native/target/x86_64-apple-darwin/release/libferrum_bridge.dylib
+
+      - name: Upload macos-aarch64 native library
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-macos-aarch64
+          path: native/target/aarch64-apple-darwin/release/libferrum_bridge.dylib
+          if-no-files-found: error
+
+      - name: Upload macos-x86_64 native library
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-macos-x86_64
+          path: native/target/x86_64-apple-darwin/release/libferrum_bridge.dylib
+          if-no-files-found: error
+
+  build-mod:
+    name: Build, Verify & Attest Fabric JAR (JDK 25)
+    needs: [build-native-x64, build-native-linux-arm64, build-native-macos]
+    if: always() && needs.build-native-x64.result == 'success' && needs.build-native-linux-arm64.result == 'success' && (needs.build-native-macos.result == 'success' || !startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify zero precompiled native binaries tracked in Git
+        run: |
+          TRACKED=$(git ls-files 'src/main/resources/natives/**' '*.dll' '*.so' '*.dylib')
+          if [ -n "$TRACKED" ]; then
+            echo "ERROR: Precompiled native binary tracked in Git: $TRACKED"
+            exit 1
+          fi
+          echo "Verified: zero native binaries in Git repository."
 
       - name: Stage Windows x86-64 native
         uses: actions/download-artifact@v4
@@ -68,7 +180,27 @@ jobs:
           name: native-linux-x86_64
           path: src/main/resources/natives/linux-x86_64
 
-      - name: Verify staged natives
+      - name: Stage Linux ARM64 native
+        uses: actions/download-artifact@v4
+        with:
+          name: native-linux-aarch64
+          path: src/main/resources/natives/linux-aarch64
+
+      - name: Stage macOS ARM64 native
+        if: needs.build-native-macos.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: native-macos-aarch64
+          path: src/main/resources/natives/macos-aarch64
+
+      - name: Stage macOS x86-64 native
+        if: needs.build-native-macos.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: native-macos-x86_64
+          path: src/main/resources/natives/macos-x86_64
+
+      - name: List staged native libraries
         run: ls -lh src/main/resources/natives/*/*
 
       - name: Set up Eclipse Temurin JDK 25
@@ -85,13 +217,55 @@ jobs:
           chmod +x gradlew
           ./gradlew clean test validateAccessWidener build --no-daemon --warning-mode all
 
+      - name: Probe built JARs (Linux FFM load, denied native fallback, and pure-Java JAR)
+        run: |
+          MAIN_JAR=$(ls build/libs/ferrum-hypernova-*.jar | grep -v -E '(-sources|-purejava)\.jar$' | head -n 1)
+          PURE_JAR=$(ls build/libs/ferrum-hypernova-*-purejava.jar | head -n 1)
+          echo "Probing MAIN_JAR=$MAIN_JAR"
+          echo "Probing PURE_JAR=$PURE_JAR"
+          if unzip -l "$PURE_JAR" | grep -q 'natives/'; then
+            echo "ERROR: purejava JAR must not contain natives/"
+            exit 1
+          fi
+          mkdir -p /tmp/ferrum-probe
+          cat << 'EOF' > /tmp/ferrum-probe/Probe.java
+          import dev.ferrum.hardware.HardwareCapabilities;
+          import dev.ferrum.nativebridge.NativeBridge;
+          public class Probe {
+              public static void main(String[] args) {
+                  boolean expectLoaded = Boolean.parseBoolean(args[0]);
+                  try (NativeBridge nb = new NativeBridge(HardwareCapabilities.detect())) {
+                      nb.initialize(true);
+                      System.out.println("PROBE loaded=" + nb.isLoaded() + " abi=" + nb.abiVersion() + " status=" + nb.status());
+                      if (nb.isLoaded() != expectLoaded) {
+                          throw new AssertionError("Expected loaded=" + expectLoaded + " but got " + nb.isLoaded() + " (" + nb.status() + ")");
+                      }
+                      if (expectLoaded && nb.abiVersion() != NativeBridge.EXPECTED_ABI_VERSION) {
+                          throw new AssertionError("Unexpected ABI " + nb.abiVersion());
+                      }
+                  }
+              }
+          }
+          EOF
+          SLF4J=$(find "$HOME/.gradle/caches" -name 'slf4j-api-*.jar' | head -n 1)
+          javac -cp "$MAIN_JAR:$SLF4J" /tmp/ferrum-probe/Probe.java
+          java --enable-native-access=ALL-UNNAMED -cp "/tmp/ferrum-probe:$MAIN_JAR:$SLF4J" Probe true
+          java --illegal-native-access=deny -cp "/tmp/ferrum-probe:$MAIN_JAR:$SLF4J" Probe false
+          java --enable-native-access=ALL-UNNAMED -cp "/tmp/ferrum-probe:$PURE_JAR:$SLF4J" Probe false
+          rm -rf /tmp/ferrum-probe
+
       - name: Stage release artifacts and SHA-256 manifest
         run: |
           mkdir -p dist-ci
           cp build/libs/ferrum-hypernova-*.jar dist-ci/
-          cp README.md LICENSE CONFIG.md dist-ci/
+          cp README.md LICENSE CONFIG.md MODRINTH_REVIEW_NOTES.md dist-ci/
           (cd dist-ci && sha256sum * > SHA256SUMS.txt)
           cat dist-ci/SHA256SUMS.txt
+
+      - name: Generate GitHub Build Provenance Attestation (SLSA)
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: "dist-ci/ferrum-hypernova-*.jar"
 
       - name: Upload multi-platform release bundle
         uses: actions/upload-artifact@v4
@@ -99,3 +273,19 @@ jobs:
           name: ferrum-hypernova-release
           path: dist-ci/
           if-no-files-found: error
+
+      - name: Publish GitHub Pre-Release on v* tags
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          PRERELEASE_FLAG=""
+          if echo "$TAG" | grep -qE -- '-(alpha|beta|rc)'; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
+          gh release create "$TAG" dist-ci/ferrum-hypernova-*.jar dist-ci/SHA256SUMS.txt \
+            $PRERELEASE_FLAG \
+            --title "Ferrum Hypernova ${TAG} (MC 26.3)" \
+            --generate-notes || \
+          gh release upload "$TAG" dist-ci/ferrum-hypernova-*.jar dist-ci/SHA256SUMS.txt --clobber

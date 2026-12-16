@@ -27,7 +27,7 @@ import java.util.function.Function;
  */
 public final class FerrumKernel {
     public static final String MOD_ID = "ferrum";
-    public static final String VERSION = "0.2.0-beta.1";
+    public static final String VERSION = "0.2.0-beta.2";
 
     private static final Logger LOGGER = LoggerFactory.getLogger("Ferrum/Core");
     private static volatile FerrumKernel instance;

@@ -249,6 +249,17 @@ class NativeAndNoiseDifferentialTest {
             assertFalse(missing.isLoaded());
             assertTrue(missing.status().contains("Java fallback"));
         }
+        HardwareCapabilities unknownOs = new HardwareCapabilities(
+                HardwareCapabilities.OsType.OTHER, HardwareCapabilities.ArchType.OTHER,
+                "UnknownOS", "unknown", 4, 1024L * 1024 * 1024, true, 25, "OpenJDK"
+        );
+        try (NativeBridge unsupported = new NativeBridge(unknownOs)) {
+            unsupported.initialize(true);
+            assertFalse(unsupported.isLoaded());
+            assertTrue(unsupported.status().contains("Java fallback"));
+        }
+        assertEquals("NEON", NativeBridge.formatFeatures(NativeBridge.FEAT_NEON));
+        assertEquals("SCALAR", NativeBridge.formatFeatures(0));
     }
 
     @Test

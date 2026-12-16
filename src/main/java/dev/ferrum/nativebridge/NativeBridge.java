@@ -36,6 +36,7 @@ public final class NativeBridge implements AutoCloseable {
     public static final int FEAT_AVX2 = 1 << 2;
     public static final int FEAT_FMA = 1 << 3;
     public static final int FEAT_POPCNT = 1 << 4;
+    public static final int FEAT_NEON = 1 << 5;
 
     private final HardwareCapabilities hardware;
     private volatile boolean loaded = false;
@@ -416,6 +417,7 @@ public final class NativeBridge implements AutoCloseable {
         if ((mask & FEAT_AVX2) != 0) sb.append("AVX2 ");
         if ((mask & FEAT_FMA) != 0) sb.append("FMA ");
         if ((mask & FEAT_POPCNT) != 0) sb.append("POPCNT ");
+        if ((mask & FEAT_NEON) != 0) sb.append("NEON ");
         return sb.isEmpty() ? "SCALAR" : sb.toString().trim();
     }
 
