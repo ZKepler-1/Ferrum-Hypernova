@@ -18,8 +18,8 @@ This document provides moderators and security reviewers with a fast, verifiable
 | `windows-x86_64` | `natives/windows-x86_64/ferrum_bridge.dll` | `windows-latest`, `cargo test --release --locked` + `cargo build --release --locked` |
 | `linux-x86_64` | `natives/linux-x86_64/libferrum_bridge.so` | `ubuntu-22.04` (`glibc <= 2.35`), `cargo test --release --locked`, live JDK 25 FFM probe |
 | `linux-aarch64` | `natives/linux-aarch64/libferrum_bridge.so` | `ubuntu-22.04` cross-build (`gcc-aarch64-linux-gnu`), real `aarch64` test execution via `qemu-aarch64` |
-| `macos-aarch64` | `natives/macos-aarch64/libferrum_bridge.dylib` | `macos-15`, native Apple Silicon `cargo test --release --locked` |
-| `macos-x86_64` | `natives/macos-x86_64/libferrum_bridge.dylib` | `macos-15`, `cargo build --release --locked --target x86_64-apple-darwin` |
+| `macos-aarch64` | `natives/macos-aarch64/libferrum_bridge.dylib` | Cross-checked (`cargo check --locked`) on every CI run; optional `.dylib` via `workflow_dispatch` (`build_macos=true`); macOS seamlessly runs the 0-ULP pure-Java engine when omitted |
+| `macos-x86_64` | `natives/macos-x86_64/libferrum_bridge.dylib` | Cross-checked (`cargo check --locked`) on every CI run; optional `.dylib` via `workflow_dispatch` (`build_macos=true`); macOS seamlessly runs the 0-ULP pure-Java engine when omitted |
 
 ## 3. Copy-Paste Note for Modrinth Reviewers
 
